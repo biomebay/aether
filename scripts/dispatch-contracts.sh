@@ -5,7 +5,7 @@ set -eu
 
 ENV_NAME=${1:-prod}
 TOKEN=${CONTRACTS_TOKEN:?CONTRACTS_TOKEN is required}
-REPO=${CONTRACTS_REPO:-ProjectFasberry/api-contracts}
+REPO=${CONTRACTS_REPO:-biomebay/api-contracts}
 
 status=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
   -H "Authorization: Bearer $TOKEN" \

@@ -11,13 +11,13 @@ const MAX_BODY_BYTES = 1024 * 1024
 
 const runPayload = {
 	action: "completed",
-	repository: { full_name: "ProjectFasberry/aether", html_url: "https://github.com/ProjectFasberry/aether" },
+	repository: { full_name: "biomebay/aether", html_url: "https://github.com/biomebay/aether" },
 	sender: { login: "distribate" },
 	workflow_run: {
 		name: "build-thunderbird",
 		conclusion: "failure",
 		head_branch: "main",
-		html_url: "https://github.com/ProjectFasberry/aether/actions/runs/1",
+		html_url: "https://github.com/biomebay/aether/actions/runs/1",
 		run_number: 42,
 		head_commit: { message: "feat: something", id: "abc" },
 	},
@@ -25,9 +25,9 @@ const runPayload = {
 
 const pushPayload = {
 	ref: "refs/heads/main",
-	repository: { full_name: "ProjectFasberry/aether", html_url: "https://github.com/ProjectFasberry/aether" },
+	repository: { full_name: "biomebay/aether", html_url: "https://github.com/biomebay/aether" },
 	sender: { login: "distribate" },
-	head_commit: { message: "test commit", url: "https://github.com/ProjectFasberry/aether/commit/abc" },
+	head_commit: { message: "test commit", url: "https://github.com/biomebay/aether/commit/abc" },
 }
 
 function sign(body: string, secret = SECRET) {
@@ -157,7 +157,7 @@ describe("POST /webhooks/github", () => {
 	})
 
 	it("ignores a repository outside the allowlist", async () => {
-		state.env.GITHUB_REPOS = "ProjectFasberry/atlas, ProjectFasberry/aether"
+		state.env.GITHUB_REPOS = "biomebay/atlas, biomebay/aether"
 
 		const allowed = await deliver(JSON.stringify(pushPayload), { delivery: "allowed" })
 		expect(await allowed.text()).toBe("accepted")
@@ -217,7 +217,7 @@ describe("POST /webhooks/github", () => {
 	})
 
 	it("applies the repository allowlist to workflow runs", async () => {
-		state.env.GITHUB_REPOS = "ProjectFasberry/aether"
+		state.env.GITHUB_REPOS = "biomebay/aether"
 
 		const allowed = await deliver(JSON.stringify(runPayload), { event: "workflow_run", delivery: "run-allowed" })
 		expect(await allowed.text()).toBe("accepted")
