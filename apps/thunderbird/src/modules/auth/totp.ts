@@ -105,12 +105,12 @@ export function verifyTotp(secret: string, code: string, window = 1): number | n
 }
 
 export function otpauthUrl(nickname: string, secret: string): string {
-	const label = encodeURIComponent(`Fasberry:${nickname}`);
+	const label = encodeURIComponent(`Biomebay:${nickname}`);
 	// Defaults are SHA1/6/30; leaving them out keeps the QR dense enough for a
 	// 128x128 in-game map.
 	const params = new URLSearchParams({
 		secret,
-		issuer: "Fasberry",
+		issuer: "Biomebay",
 	});
 
 	return `otpauth://totp/${label}?${params.toString()}`;

@@ -1,6 +1,6 @@
 # AGENTS.md - thunderbird
 
-Core Fasberry API: public and game-facing endpoints. Shared monorepo rules are
+Core Biomebay API: public and game-facing endpoints. Shared monorepo rules are
 in the [root AGENTS.md](../../AGENTS.md).
 
 ## Commands

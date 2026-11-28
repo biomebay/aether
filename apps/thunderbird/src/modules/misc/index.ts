@@ -9,7 +9,7 @@ const MISC_FILES: Partial<Record<string, { variant: "static" | "redirect"; conte
   terms: { variant: "static", content: "info_terms_page.pdf" },
   privacy: { variant: "static", content: "info_privacy_page.pdf" },
   contacts: { variant: "static", content: "info_contacts_page.pdf" },
-  telegram: { variant: "redirect", content: "https://t.me/fasberry" },
+  telegram: { variant: "redirect", content: "https://t.me/biomebay" },
   discord: { variant: "redirect", content: "https://discord.gg/fasberry" },
   vk: { variant: "redirect", content: "https://vk.com/fasberry" },
 };

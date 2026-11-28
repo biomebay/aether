@@ -84,7 +84,7 @@ export const yggdrasil = new Elysia()
 
       return {
         meta: {
-          serverName: "Fasberry",
+          serverName: "Biomebay",
           implementationName: "aether",
           implementationVersion: "1.0.0",
           signaturePublickey: signaturePublicKey(),

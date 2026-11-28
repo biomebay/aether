@@ -1,6 +1,6 @@
 # AGENTS.md - working in aether
 
-Bun monorepo with the Fasberry backend services. Shared rules, layout and the
+Bun monorepo with the Biomebay backend services. Shared rules, layout and the
 deploy model live here; each service keeps its own details:
 
 | path | doc |

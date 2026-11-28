@@ -1,4 +1,4 @@
--- Applications to join the Fasberry team. One row per submit; the panel lists
+-- Applications to join the Biomebay team. One row per submit; the panel lists
 -- them and moves the status through review.
 --
 -- Idempotent: safe to re-run.

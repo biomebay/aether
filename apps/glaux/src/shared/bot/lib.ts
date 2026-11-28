@@ -321,7 +321,7 @@ export async function startCmdCb(ctx: CommandCtx) {
 }
 
 export async function publicStartCmdCb(ctx: CommandCtx) {
-  await ctx.send("Hi! Fasberry project is available: https://fasberry.fun");
+  await ctx.send("Hi! Biomebay project is available: https://fasberry.fun");
   await ctx.delete({ message_id: ctx.id }).catch(() => { });
 }
 

@@ -10,9 +10,9 @@
 ![Last Commit](https://img.shields.io/github/last-commit/biomebay/aether?color=c78aff&label=last%20commit&style=for-the-badge)
 ---
 
-## Fasberry API Monorepo
+## Biomebay API Monorepo
 
-Welcome to the Fasberry API Monorepo, the server-side codebase for the Fasberry game platform.
+Welcome to the Biomebay API Monorepo, the server-side codebase for the Biomebay game platform.
 
 This repository contains:
 - Thunderbird - [public and game API](https://api.fasberry.fun)

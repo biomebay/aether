@@ -1,6 +1,6 @@
 # AGENTS.md - glaux
 
-Panel API and Telegram bot service for Fasberry. Shared monorepo rules are in
+Panel API and Telegram bot service for Biomebay. Shared monorepo rules are in
 the [root AGENTS.md](../../AGENTS.md). Per-module docs are under
 [agent-docs/](agent-docs/), listed below.
 
