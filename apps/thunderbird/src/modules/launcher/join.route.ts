@@ -46,7 +46,9 @@ const DUMMY_HASH = "$2b$10$1Pk3Hp5dHx0B45pPvSlDyu9FNpFN2U84l8LYcdkcVr/oZRtRg/05K
 /** RFC 4648 base32, lowercase, no padding: 32 random bytes -> 52 chars. */
 const TICKET_PATTERN = /^[a-z2-7]{52}$/;
 const SERVER_ID_PATTERN = /^[a-z0-9_-]{1,32}$/;
-const GATE_HEADER = "x-fasberry-gate";
+const GATE_HEADER = "x-join-gate";
+/** Transitional alias: gate builds before the rename still send this. */
+const GATE_HEADER_LEGACY = "x-fasberry-gate";
 
 type TicketPayload = {
   nickname: string;
@@ -161,7 +163,7 @@ const verifyRoute = new Elysia()
     // A missing secret must not turn the gate into an open door.
     if (!gateSecret()) return status(503, wrapError("GATE_DISABLED"));
 
-    if (!secretMatches(headers[GATE_HEADER])) return status(403, wrapError("FORBIDDEN"));
+    if (!secretMatches(headers[GATE_HEADER] ?? headers[GATE_HEADER_LEGACY])) return status(403, wrapError("FORBIDDEN"));
 
     if (!TICKET_PATTERN.test(body.ticket)) return status(404, wrapError("TICKET_NOT_FOUND"));
 
@@ -232,7 +234,7 @@ const reconnectRoute = new Elysia()
   .post("/launcher/session/reconnect", async ({ body, headers, status }) => {
     if (!gateSecret()) return status(503, wrapError("GATE_DISABLED"));
 
-    if (!secretMatches(headers[GATE_HEADER])) return status(403, wrapError("FORBIDDEN"));
+    if (!secretMatches(headers[GATE_HEADER] ?? headers[GATE_HEADER_LEGACY])) return status(403, wrapError("FORBIDDEN"));
 
     const key = passKey(body.nickname);
     const raw = await redisService.getInstance().get(key);
@@ -292,7 +294,7 @@ const reconnectRoute = new Elysia()
 const sessionCheckRoute = new Elysia()
   .post("/launcher/session/check", async ({ body, headers, status }) => {
     if (!gateSecret()) return status(503, wrapError("GATE_DISABLED"));
-    if (!secretMatches(headers[GATE_HEADER])) return status(403, wrapError("FORBIDDEN"));
+    if (!secretMatches(headers[GATE_HEADER] ?? headers[GATE_HEADER_LEGACY])) return status(403, wrapError("FORBIDDEN"));
 
     if (!(await hasGameSession(body.nickname))) return status(403, wrapError("NO_SESSION"));
 
@@ -324,7 +326,7 @@ const limboAuthRoute = new Elysia()
   .use(ipPlugin())
   .post("/launcher/session/limbo", async ({ body, headers, ip, status }) => {
     if (!gateSecret()) return status(503, wrapError("GATE_DISABLED"));
-    if (!secretMatches(headers[GATE_HEADER])) return status(403, wrapError("FORBIDDEN"));
+    if (!secretMatches(headers[GATE_HEADER] ?? headers[GATE_HEADER_LEGACY])) return status(403, wrapError("FORBIDDEN"));
 
     // The API only sees the limbo server's IP, so the limiter is per account.
     if (!(await allowRequest("limbo:account", body.nickname.toLowerCase(), 10, 15 * 60))) {

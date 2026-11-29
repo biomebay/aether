@@ -10,7 +10,7 @@ import { getEnv } from "#/shared/env";
  * clients never talk to rustfs directly: `latest.json` is rewritten to point at
  * this API and downloads are a redirect to a short-lived presigned URL.
  */
-const PREFIX = "fasberry/";
+const PREFIX = "launcher/";
 const CHANNELS = new Set(["dev", "prod"]);
 /** Presigned links only need to survive one download. */
 const DOWNLOAD_TTL_S = 60 * 10;
@@ -40,14 +40,14 @@ export async function readLatest(channel: string): Promise<Latest | null> {
 }
 
 /**
- * Stored URLs point at rustfs (`/releases/fasberry/...`); hand out API links
+ * Stored URLs point at rustfs (`/releases/launcher/...`); hand out API links
  * instead, without the bucket prefix the API already implies.
  */
 export function rewritePlatforms(latest: Latest, origin: string) {
   return Object.fromEntries(
     Object.entries(latest.platforms).map(([platform, entry]) => {
       const key = new URL(entry.url).pathname.split("/").slice(2).join("/");
-      const relative = key.replace(/^fasberry\//, "");
+      const relative = key.replace(/^(?:fasberry|launcher)\//, "");
 
       return [platform, { ...entry, url: `${origin}/releases/${relative}` }];
     }),

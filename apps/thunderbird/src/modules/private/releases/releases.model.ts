@@ -6,15 +6,15 @@ import { t, type Static } from "elysia";
  *
  * The bucket layout is owned by `janus/tools/release.ts`:
  *
- *   fasberry/<channel>/latest.json                  current release
- *   fasberry/<channel>/<version>/latest.json        per-version snapshot
- *   fasberry/<channel>/<version>/<platform>/<file>  platform artifacts
+ *   launcher/<channel>/latest.json                  current release
+ *   launcher/<channel>/<version>/latest.json        per-version snapshot
+ *   launcher/<channel>/<version>/<platform>/<file>  platform artifacts
  *
  * The list is generated from the bucket (not from `latest.json`) so the panel
  * also shows versions that are no longer `latest`: promoted, rolled back or
  * superseded builds stay downloadable until retention removes them.
  */
-const PREFIX = "fasberry/";
+const PREFIX = "launcher/";
 const CACHE_TTL_MS = 30_000;
 
 export const RELEASE_CHANNELS = ["prod", "dev"] as const;

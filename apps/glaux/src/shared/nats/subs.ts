@@ -72,8 +72,8 @@ export const SUBSCRIBERS: Sub[] = [
             const text = JSON.stringify(json);
 
             const source = typeof json === "object" && json !== null && "from" in json
-              ? String((json as { from?: unknown }).from ?? "fasberry")
-              : "fasberry";
+              ? String((json as { from?: unknown }).from ?? "server")
+              : "server";
             const body = typeof json === "object" && json !== null && "data" in json
               ? String((json as { data?: unknown }).data ?? text)
               : text;
