@@ -26,7 +26,7 @@ deploy model live here; each service keeps its own details:
   "while I was here" changes.
 - **No direct host access for changes.** Do not ssh/scp/docker against deploy or
   production hosts to edit code or config; ship through CI. The operator may run
-  `fasberry deploy` on `i-m` for a rollout.
+  `mc deploy` on `i-m` for a rollout.
 - **Do not edit generated files.** DB types in `pkgs/shared/.out` and the `dist`
   build output are generated.
 
@@ -104,7 +104,7 @@ Conventional commits (`.cz.toml`), short and lowercase, e.g.
 
 CI builds and pushes `registry.fasberry.fun/prod/<app>` on `main`. Rollout is
 manual: run
-`ssh i-m '/opt/main/fasberry deploy <stack> [service]'` after the image is
-pushed. The `fasberry-pull-update.timer` is not installed. Image names,
+`ssh i-m '/opt/main/mc deploy <stack> [service]'` after the image is
+pushed. The `mc-pull-update.timer` is not installed. Image names,
 workflows and health checks are in the per-app docs; first response steps are
 in [agent-docs/incident-triage.md](agent-docs/incident-triage.md).

@@ -73,7 +73,7 @@ Add `agent-docs/<module>.md` for a new module and list it below.
   `:sha-<commit>`. Repo secrets: `REGISTRY_USERNAME`, `REGISTRY_PASSWORD`,
   `NODE_AUTH_TOKEN`.
 - Rollout is manual: after CI pushes the image, run
-  `ssh i-m '/opt/main/fasberry deploy prod thunderbird'`. The pull-update timer
+  `ssh i-m '/opt/main/mc deploy prod thunderbird'`. The pull-update timer
   is not installed.
 - Verify from outside: `https://api.fasberry.fun/server/status` (200) and
   `/openapi/json` when the contract changed.

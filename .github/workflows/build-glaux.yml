@@ -43,7 +43,7 @@ jobs:
           password: ${{ secrets.REGISTRY_PASSWORD }}
           logout: false
 
-      # Rollout is manual: publish the image, then run `fasberry deploy`
+      # Rollout is manual: publish the image, then run `mc deploy`
       # (or use Portainer) on the host.
       - uses: docker/build-push-action@v6
         with:
