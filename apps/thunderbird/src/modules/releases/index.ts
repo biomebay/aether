@@ -47,7 +47,7 @@ export function rewritePlatforms(latest: Latest, origin: string) {
   return Object.fromEntries(
     Object.entries(latest.platforms).map(([platform, entry]) => {
       const key = new URL(entry.url).pathname.split("/").slice(2).join("/");
-      const relative = key.replace(/^(?:fasberry|launcher)\//, "");
+      const relative = key.replace(/^launcher\//, "");
 
       return [platform, { ...entry, url: `${origin}/releases/${relative}` }];
     }),

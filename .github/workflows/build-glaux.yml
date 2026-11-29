@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: [self-hosted, linux, x64, fasberry]
+    runs-on: [self-hosted, linux, x64, biomebay]
     permissions:
       contents: read
     steps:
@@ -47,7 +47,7 @@ jobs:
       # (or use Portainer) on the host.
       - uses: docker/build-push-action@v6
         with:
-          builder: fasberry
+          builder: biomebay
           context: .
           file: apps/glaux/Dockerfile
           platforms: linux/amd64
