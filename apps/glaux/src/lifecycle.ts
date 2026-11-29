@@ -69,9 +69,12 @@ export const lifecycle = defineLifecycle()
     start: () => minioService.start(),
   })
   .add("bot", {
-    critical: true,
-    timeoutMs: 15_000,
-    start: () => bot.start()
+    // Telegram is an external dependency. An unreachable Bot API must degrade
+    // alerts, not block the boot: a blocked uplink hangs the connect far past
+    // this timeout, so the resource is best-effort like minio.
+    critical: false,
+    timeoutMs: 8_000,
+    start: () => bot.start(),
   })
   .add("app", {
     critical: true,
