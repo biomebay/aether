@@ -395,7 +395,12 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
     uuid: string,
     skinName: string,
     actorUuid: string,
-  ): Promise<{ removed: boolean, wasCurrent: boolean }> => {
+  ): Promise<{
+    removed: boolean,
+    wasCurrent: boolean,
+    /** Newest remaining custom skin, applied instead of the server default. */
+    replacement: { identifier: string, variant: string | null } | null,
+  }> => {
     const normalized = skinName.toLowerCase()
     const rows = await trx
       .selectFrom("sr_custom_skins")
@@ -403,7 +408,7 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
       .where(sql`lower(sr_custom_skins.name)`, "=", normalized)
       .execute()
 
-    if (rows.length === 0) return { removed: false, wasCurrent: false }
+    if (rows.length === 0) return { removed: false, wasCurrent: false, replacement: null }
 
     const canonical = rows[0].name
     const signatures = Array.from(new Set(
@@ -428,7 +433,7 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
 
     const isCurrent = current?.skin_identifier?.toLowerCase() === normalized
 
-    if (!history && !isCurrent) return { removed: false, wasCurrent: false }
+    if (!history && !isCurrent) return { removed: false, wasCurrent: false, replacement: null }
 
     if (history) {
       await trx
@@ -438,12 +443,40 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
         .execute()
     }
 
+    let replacement: { identifier: string, variant: string | null } | null = null
+
     if (isCurrent) {
-      await trx
-        .updateTable("sr_players")
-        .set({ skin_identifier: null, skin_type: null, skin_variant: null })
+      // Deleting the current skin must not drop the player to the Steve
+      // fallback when their history still has other custom skins: promote the
+      // newest remaining one instead.
+      const next = await trx
+        .selectFrom("sr_player_history")
+        .select(["skin_identifier", "skin_variant", "skin_type"])
         .where("uuid", "=", uuid)
-        .execute()
+        .where(sql<boolean>`lower(sr_player_history.skin_identifier) like 'sr%'`)
+        .orderBy("timestamp", "desc")
+        .executeTakeFirst()
+
+      if (next) {
+        const variant = next.skin_variant && next.skin_variant !== "NULL" ? next.skin_variant : null
+        replacement = { identifier: next.skin_identifier, variant }
+
+        await trx
+          .updateTable("sr_players")
+          .set({
+            skin_identifier: next.skin_identifier,
+            skin_variant: variant,
+            skin_type: next.skin_type,
+          })
+          .where("uuid", "=", uuid)
+          .execute()
+      } else {
+        await trx
+          .updateTable("sr_players")
+          .set({ skin_identifier: null, skin_type: null, skin_variant: null })
+          .where("uuid", "=", uuid)
+          .execute()
+      }
     }
 
     await trx
@@ -483,7 +516,33 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
       skinName: canonical,
     })
 
-    return { removed: true, wasCurrent: isCurrent }
+    return { removed: true, wasCurrent: isCurrent, replacement }
+  }
+
+  /**
+   * After deleting the current skin: apply the promoted one live, or clear the
+   * selection when the history has no custom skin left.
+   */
+  const applyOrClearSelection = async (
+    nickname: string,
+    uuid: string,
+    replacement: { identifier: string, variant: string | null } | null,
+  ): Promise<void> => {
+    if (replacement && applySelection) {
+      try {
+        await applySelection({ nickname, uuid, skinName: replacement.identifier })
+        return
+      } catch (e) {
+        logger.warn({
+          message: "Skin fallback apply failed",
+          nickname,
+          skinName: replacement.identifier,
+          error: e instanceof Error ? e.message : String(e),
+        })
+      }
+    }
+
+    await clearLiveSelection(nickname, uuid)
   }
 
   /** Best-effort live refresh; the database is already the source of truth. */
@@ -760,16 +819,22 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
       }
 
       let wasCurrent = false
+      let replacement: { identifier: string, variant: string | null } | null = null
       const removed = await skinsDb.transaction().execute(async (trx) => {
         const result = await removePlayerSkin(trx, uuid, skinName, uuid)
         wasCurrent = result.wasCurrent
+        replacement = result.replacement
 
         return result.removed ? 1 : 0
       })
 
       if (removed) {
         await this.invalidate(nickname)
-        if (wasCurrent) await clearLiveSelection(nickname, uuid)
+
+        if (wasCurrent) {
+          await applyOrClearSelection(nickname, uuid, replacement)
+        }
+
         await this.initSkin({ nickname, uuid, minio })
       }
 
@@ -793,16 +858,22 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
       }
 
       let wasCurrent = false
+      let replacement: { identifier: string, variant: string | null } | null = null
       const removed = await skinsDb.transaction().execute(async (trx) => {
         const result = await removePlayerSkin(trx, uuid, skinName, actorUuid)
         wasCurrent = result.wasCurrent
+        replacement = result.replacement
 
         return result.removed ? 1 : 0
       })
 
       if (removed) {
         await this.invalidate(targetNickname)
-        if (wasCurrent) await clearLiveSelection(targetNickname, uuid)
+
+        if (wasCurrent) {
+          await applyOrClearSelection(targetNickname, uuid, replacement)
+        }
+
         await this.initSkin({ nickname: targetNickname, uuid, minio })
       }
 
@@ -892,9 +963,12 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
 
       // Single-writer mode: the plugin stores the selection and refreshes the
       // live player, then the cache is rebuilt from the row it wrote.
+      let applied = false
+
       if (applySelection) {
         try {
           await applySelection({ nickname, uuid, skinName: identifier })
+          applied = true
         } catch (e) {
           const code = e instanceof Error ? e.message : ""
 
@@ -905,12 +979,16 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
             error: e instanceof Error ? e.message : String(e),
           })
 
-          return {
-            ok: false,
-            error: code === "SKIN_NOT_FOUND" ? "SKIN_NOT_FOUND" : "SERVER_OFFLINE",
+          if (code === "SKIN_NOT_FOUND") {
+            return { ok: false, error: "SKIN_NOT_FOUND" }
           }
-        }
 
+          // Offline server: the selection below is written to the database and
+          // the game applies it on the next join instead of failing the update.
+        }
+      }
+
+      if (applied) {
         // SkinsRestorer stores the identifier lowercased and drops the variant;
         // restore the canonical name and variant so heads and slim models work.
         await this._normalizeSelection({ uuid, skinName: identifier })
@@ -929,7 +1007,8 @@ export const createSkinsService = ({ redis, databases, config, minio, applySelec
         await this.invalidate(nickname)
         await this.initSkin({ nickname, uuid, minio })
 
-        return { ok: true }      }
+        return { ok: true }
+      }
 
       const result = await skinsDb.transaction().execute(async (trx) => {
         const rows = await trx
