@@ -6,8 +6,7 @@ Module: `src/modules/webhooks/github.ts` (tests: `github.test.ts`), mounted by
 `POST /webhooks/github` receives events from the `biomebay` organization
 webhook. It verifies `X-Hub-Signature-256` with `GITHUB_WEBHOOK_SECRET`,
 deduplicates `X-GitHub-Delivery` in Redis for 24 hours, and forwards alerts to
-the infrastructure Telegram chat and Gotify. Notifications are best-effort and
-never block the HTTP response.
+Gotify.
 
 ## Events
 
@@ -25,7 +24,6 @@ limits both event types to a comma-separated repository allowlist.
 | --- | --- |
 | `GITHUB_WEBHOOK_SECRET` | HMAC secret for `X-Hub-Signature-256` |
 | `GITHUB_REPOS` | comma-separated repository allowlist for fan-out |
-| `GITHUB_TG_TARGET` | Telegram chat override, default `g_infra` |
 
 Secrets live in the host `/opt/main/env/prod/glaux.env`.
 

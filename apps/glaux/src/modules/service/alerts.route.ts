@@ -10,15 +10,10 @@ const alertBodySchema = t.Object({
 	severity: t.Optional(t.UnionEnum(["info", "warning", "critical"])),
 });
 
-/**
- * Entry point for services outside this codebase (minotaur, wiki, host
- * scripts): one request fans out to Gotify and Telegram.
- */
 export const alertsRoute = new Elysia()
 	.use(requireApiKey())
 	.post("/internal/alerts", async ({ body }) => {
 		const delivered = await sendAlert(body);
-
 		return { data: { delivered } };
 	}, {
 		body: alertBodySchema,

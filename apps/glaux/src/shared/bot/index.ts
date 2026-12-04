@@ -31,8 +31,8 @@ export const bot = {
 			});
 
 		// Handlers must be registered before polling starts, and the instance must
-		// be visible to the alert fan-out even if `start()` is slow: the boot pipe
-		// has a timeout and would otherwise leave Telegram dead.
+		// be visible to the command handlers even if `start()` is slow: the boot
+		// pipe has a timeout and would otherwise leave the bot dead.
 		instance = conn;
 
 		// Telegram is an external dependency: an outage of the API relay must

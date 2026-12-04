@@ -3,9 +3,8 @@
 Route: `POST /internal/alerts` in `src/modules/service/alerts.route.ts`,
 fan-out in `src/shared/notify/alert.ts`.
 
-One authenticated request delivers the same message to Gotify and every
-Telegram chat from `tg_logs_chats`. Used by services outside this codebase
-(minotaur, wiki), host scripts and CI.
+One authenticated request delivers the message to Gotify. Used by services
+outside this codebase (minotaur, wiki), host scripts and CI.
 
 ## Auth
 
@@ -30,11 +29,12 @@ Content-Type: application/json
 | field | required | limits |
 | --- | --- | --- |
 | `from` | yes | 1..64 chars, used in the default title |
-| `message` | yes | 1..4096 chars, Gotify body and Telegram text |
+| `message` | yes | 1..4096 chars, Gotify body |
 | `title` | no | 1..128 chars, default `<from> alert` |
 | `severity` | no | `info`, `warning`, `critical`; non-info is prefixed to the text |
 
-Response: `200 { "data": { "delivered": <telegram chats that accepted> } }`;
+Response: `200 { "data": { "delivered": 1 } }` when Gotify accepted the
+message and `0` when it is not configured or rejected it;
 `401 UNAUTHORIZED` for a missing or unknown key; `422 VALIDATION` for a bad body.
 
 ## NATS alternative
@@ -52,6 +52,7 @@ In-cluster services publish on `internal.health` instead:
 ## Notes
 
 - Delivery is best-effort and never throws into the caller; there are no retries.
-- Callers should throttle themselves: every request sends one message per chat.
+- Callers should throttle themselves: every request sends one Gotify message.
+- Gotify is the only alert channel; glaux does not post alerts anywhere else.
 - `thunderbird` and `glaux` cover panic and boot failures; `minotaur` and `wiki`
   need a `POST /internal/alerts` on their fatal boot path (or a NATS publisher).

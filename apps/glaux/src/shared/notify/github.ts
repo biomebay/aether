@@ -1,7 +1,3 @@
-import { bot } from "../bot"
-import { chats } from "../bot/chats"
-import { getEnv } from "../env"
-import { appLogger } from "../logger"
 import { sendGotify } from "./gotify"
 
 export type GithubPushPayload = {
@@ -91,44 +87,24 @@ export function formatGithubWorkflowRun(payload: GithubWorkflowRunPayload) {
 	return { plain, html }
 }
 
-/** Shared fan-out: Gotify mirror plus the infrastructure Telegram chat. */
-async function fanOut(title: string, plain: string, html: string): Promise<void> {
-	void sendGotify(title, plain)
-
-	const instance = bot.getOptionalInstance()
-	if (!instance) {
-		appLogger.warn("github webhook: bot is not ready, telegram skipped")
-		return
-	}
-
-	const target = getEnv().GITHUB_TG_TARGET ?? "g_infra"
-	const chatId = chats.getChatIdByTarget(target)
-	if (!chatId) {
-		appLogger.warn(`github webhook: telegram target ${target} is not configured`)
-		return
-	}
-
-	try {
-		await instance.api.sendMessage({
-			chat_id: chatId,
-			text: html,
-			parse_mode: "HTML",
-		})
-	} catch (error) {
-		appLogger.error(`github webhook: telegram send failed: ${String(error)}`)
-	}
+/**
+ * Shared fan-out: Gotify only, the single alert channel. Repository and CI
+ * events never go through the bot.
+ */
+async function fanOut(title: string, plain: string): Promise<void> {
+  void sendGotify(title, plain)
 }
 
 /** GitHub push fan-out. */
 export async function sendGithubPush(payload: GithubPushPayload): Promise<void> {
-	const { plain, html } = formatGithubPush(payload)
+	const { plain } = formatGithubPush(payload)
 
-	await fanOut("GitHub push", plain, html)
+	await fanOut("GitHub push", plain)
 }
 
 /** Failed workflow run fan-out. */
 export async function sendGithubWorkflowRun(payload: GithubWorkflowRunPayload): Promise<void> {
-	const { plain, html } = formatGithubWorkflowRun(payload)
+	const { plain } = formatGithubWorkflowRun(payload)
 
-	await fanOut("GitHub workflow failed", plain, html)
+	await fanOut("GitHub workflow failed", plain)
 }
