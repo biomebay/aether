@@ -8,9 +8,11 @@ import { playerAchievements } from "../achievements";
 import { seemsPlayers } from "#/modules/user/seems-players.route";
 import { balance } from "#/modules/user/balance.route";
 import { playerSocials } from "#/modules/user/socials.route";
+import { playerSearch } from "./player-search.route";
 
 export const playerGroup = new Elysia()
   .group("", app => app
+    .use(playerSearch)
     .use(player)
     .use(playerStats)
     .use(playerSkills)
