@@ -16,6 +16,25 @@ import {
 } from "./orders.model";
 import { PROVIDER_NAMES } from "./types";
 import { getProvider, listProviders } from "./providers";
+import { withData, withError } from "#/shared/schemas";
+import type { OrderView } from "./orders.model";
+
+const orderSchema = t.Object({
+	orderId: t.String(),
+	provider: t.String(),
+	status: t.String(),
+	amountMinor: t.Number(),
+	currency: t.String(),
+	belkoin: t.Number(),
+	payUrl: t.Nullable(t.String()),
+	expiresAt: t.String(),
+	refundedBelkoin: t.Optional(t.Number()),
+});
+
+/** `expiresAt` is a Date in the model, an ISO string on the wire. */
+function toOrderDto(order: OrderView) {
+	return { ...order, expiresAt: new Date(order.expiresAt).toISOString() };
+}
 
 const invoiceSchema = t.Object({
 	provider: t.UnionEnum(PROVIDER_NAMES),
@@ -116,6 +135,13 @@ const fakeCheckout = new Elysia()
 const invoices = new Elysia()
 	.use(defineRequiredUser())
 	.get("/providers", () => ({ data: listProviders() }), {
+		response: {
+			200: withData(t.Array(t.Object({
+				name: t.String(),
+				currencies: t.Array(t.String()),
+				configured: t.Boolean(),
+			}))),
+		},
 		detail: { summary: buildRouteSummary("List payment providers") },
 	})
 	.post("/invoice", async ({ body, nickname, request, status }) => {
@@ -128,7 +154,7 @@ const invoices = new Elysia()
 				origin: publicOrigin(request),
 			});
 
-			return { data: order };
+			return { data: toOrderDto(order) };
 		} catch (error) {
 			if (error instanceof PaymentError) return status(400, wrapError(error.code));
 
@@ -136,12 +162,19 @@ const invoices = new Elysia()
 		}
 	}, {
 		body: invoiceSchema,
+		response: {
+			200: withData(orderSchema),
+			400: withError(t.String()),
+		},
 		detail: { summary: buildRouteSummary("Create a payment invoice") },
 	})
 	.get("/orders", async ({ nickname }) => {
 		const data = await listOrders(nickname);
-		return { data };
+		return { data: data.map(toOrderDto) };
 	}, {
+		response: {
+			200: withData(t.Array(orderSchema)),
+		},
 		detail: { summary: buildRouteSummary("List my payment orders") },
 	});
 
@@ -157,7 +190,7 @@ const refunds = new Elysia()
 
 			if (!result) return status(404, wrapError("ORDER_NOT_FOUND"));
 
-			return { data: result };
+			return { data: toOrderDto(result) };
 		} catch (error) {
 			if (error instanceof Error && error.message === "INSUFFICIENT_FUNDS") {
 				return status(400, wrapError("INSUFFICIENT_FUNDS"));
@@ -171,6 +204,11 @@ const refunds = new Elysia()
 		}
 	}, {
 		body: t.Object({ reason: t.String({ minLength: 3, maxLength: 200 }) }),
+		response: {
+			200: withData(orderSchema),
+			400: withError(t.Union([t.Literal("INSUFFICIENT_FUNDS"), t.Literal("NOTHING_TO_REFUND")])),
+			404: withError(t.Literal("ORDER_NOT_FOUND")),
+		},
 		afterResponse: ({ permission, nickname: initiator, params, body }) => {
 			void createAdminActivityLog({
 				event: permission,

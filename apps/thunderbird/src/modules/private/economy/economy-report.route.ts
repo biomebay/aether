@@ -2,6 +2,7 @@ import Elysia, { t } from "elysia";
 import { validatePermission } from "#/lib/validators";
 import { wrapError } from "@repo/shared/lib/helpers";
 import { buildRouteSummary } from "#/lib/routes";
+import { withData, withError } from "#/shared/schemas";
 import {
 	ORDER_LIST_SORTS,
 	decodeOrderCursor,
@@ -29,6 +30,25 @@ const reportQuery = t.Object({
 	from: t.Optional(t.String({ maxLength: 64 })),
 	to: t.Optional(t.String({ maxLength: 64 })),
 });
+
+const adminOrderSchema = t.Object({
+	id: t.Number(),
+	orderId: t.String(),
+	nickname: t.String(),
+	provider: t.String(),
+	status: t.String(),
+	amountMinor: t.Number(),
+	currency: t.String(),
+	belkoin: t.Number(),
+	refundableBelkoin: t.Number(),
+	createdAt: t.String(),
+	expiresAt: t.String(),
+	paidAt: t.Nullable(t.String()),
+	refundedAt: t.Nullable(t.String()),
+});
+
+const iso = (value: unknown) => new Date(value as string | Date).toISOString();
+const nullableIso = (value: unknown) => value == null ? null : iso(value);
 
 function parsePeriod(from?: string, to?: string): { from: Date; to: Date } | null {
 	const end = to ? new Date(to) : new Date();
@@ -75,9 +95,30 @@ export const economyReport = new Elysia()
 			limit,
 		});
 
-		return { data: page };
+		return {
+			data: {
+				data: page.data.map((row) => ({
+					...row,
+					createdAt: iso(row.createdAt),
+					expiresAt: iso(row.expiresAt),
+					paidAt: nullableIso(row.paidAt),
+					refundedAt: nullableIso(row.refundedAt),
+				})),
+				meta: page.meta,
+			},
+		};
 	}, {
 		query: ordersQuery,
+		response: {
+			200: withData(t.Object({
+				data: t.Array(adminOrderSchema),
+				meta: t.Object({
+					hasNextPage: t.Boolean(),
+					endCursor: t.Optional(t.String()),
+				}),
+			})),
+			400: withError(t.Literal("INVALID_CURSOR")),
+		},
 		detail: {
 			summary: buildRouteSummary("List payment orders"),
 		},
