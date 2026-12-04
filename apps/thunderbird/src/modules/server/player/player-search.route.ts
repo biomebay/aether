@@ -13,7 +13,9 @@ const DONATE_GROUPS = donateSchema.options as [string, ...string[]]
 
 const searchSchema = t.Object({
   q: t.String({ minLength: 1, maxLength: 32 }),
-  group: t.Optional(t.UnionEnum(DONATE_GROUPS)),
+  // `UnionEnum` injects a default of its first value; an absent group must stay
+  // absent instead of filtering by "arkhont".
+  group: t.Optional(t.UnionEnum(DONATE_GROUPS, { default: undefined })),
   limit: t.Optional(t.String({ maxLength: 3 })),
   /** Lowercase nickname the previous page stopped at. */
   cursor: t.Optional(t.String({ maxLength: 32 })),
