@@ -55,52 +55,19 @@ export async function botInfoCmdCb(ctx: CommandCtx) {
 
 export async function backendInfoCmdCb(ctx: CommandCtx) {
   const urlsEntries = Array.from(urlsService.getData().entries());
-  const chatsList = chats.getData();
+  const users = Array.from(chats.getData().keys());
 
   const urlsText =
     urlsEntries.length > 0 ? urlsEntries.map(([key, val]) => `• <code>${key}</code>: ${val}`).join("\n") : "empty";
 
-  const chatsText = chatsList.size > 0 ? Array.from(chatsList).map(([id]) => `• <code>${id}</code>`).join("\n") : "empty";
+  const usersText = users.length > 0 ? users.map((id) => `• <code>${id}</code>`).join("\n") : "empty";
 
   const message = format`
     🖥 Backend Information
 
     🔗 Endpoints: ${urlsText}
 
-    💬 Whitelisted Chats: ${chatsText}
-  `;
-
-  await ctx.send(message, { parse_mode: "HTML" });
-}
-
-export async function revalidateChatsCmdCb(ctx: CommandCtx) {
-  const result = await chats.revalidate();
-
-  if (!result.ok) {
-    const errorMsg = wrapError(result.error).error;
-
-    ctx.send(
-      format`
-        <b>Error in chats updating</b>
-        <code>${errorMsg}</code>
-        `,
-      { parse_mode: "HTML" },
-    );
-
-    return;
-  }
-
-  const { prev, upd } = result.data;
-  const diff = upd - prev;
-  const diffText = diff >= 0 ? `+${diff}` : `${diff}`;
-
-  const message = format`
-    ✅ <b>Chats list updated</b>
-
-    📊 Result:
-    before: <code>${prev}</code>
-    after: <code>${upd}</code>
-    changed: <code>${diffText}</code>
+    💬 Whitelisted users: ${usersText}
   `;
 
   await ctx.send(message, { parse_mode: "HTML" });
@@ -358,41 +325,3 @@ async function defineCommand({ ctx, cmds }: DefineCommand) {
 
   await cmdObj.cb(ctx);
 }
-
-async function chatsTest(ctx: CommandCtx) {
-  const chat_id = ctx.args?.split(" ")[1];
-  const availableChatsId = Array.from(chats.getData())
-
-  if (!chat_id || chat_id.length === 0) {
-    await ctx.send(`No chat_id provided`);
-    return;
-  }
-
-  if (!availableChatsId.some(([id]) => id === chat_id)) {
-    await ctx.send(`Unknown chat_id: ${chat_id}. Available chats: ${availableChatsId.map(([id]) => id).join(", ")}`);
-    return;
-  }
-
-  await bot.getInstance()
-    .api
-    .sendMessage({ chat_id, text: `Is it test message from ${ctx.chatId}` })
-    .then(r => {
-      ctx.send(`Message sent to ${r.chat.id}`);
-    })
-    .catch(e => {
-      ctx.send(String(e));
-    })
-}
-
-async function chatsList(ctx: CommandCtx) {
-  const availableChatsId = Array.from(chats.getData())
-  await ctx.send(`Available chats: ${availableChatsId.map(([id]) => id).join(", ")}`);
-}
-
-export const chatsCmdCb = (ctx: CommandCtx) => defineCommand({
-  ctx,
-  cmds: [
-    { name: "test", cb: (ctx) => chatsTest(ctx), description: "Test sending a message to a chat" },
-    { name: "list", cb: (ctx) => chatsList(ctx), description: "Show available chats" },
-  ]
-})

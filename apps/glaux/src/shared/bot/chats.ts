@@ -1,20 +1,19 @@
-import { sql } from "kysely";
 import { general } from "../database/general-db";
 import { appLogger, logger } from "../logger";
 import { invariant } from "@repo/shared/utils";
 
-let CHATS = new Map<string, string>() // <chat_id, target>
+/** Allowed user ids; private chat id equals the user id in Telegram. */
+let CHATS = new Map<string, string>() // <user_id, label>
 let isRefreshing = false;
 
 async function fetchChatIds(): Promise<typeof CHATS> {
   const rows = await general
     .selectFrom("tg_logs_chats")
     .select(["chat_id", "target"])
-    .orderBy(sql`CASE WHEN chat_id::text LIKE '-%' THEN 0 ELSE 1 END`)
     .execute();
 
   if (rows.length === 0) {
-    console.warn('Chats is empty')
+    console.warn('Telegram allowlist is empty')
   }
 
   return new Map(rows.map((b) => [String(b.chat_id), b.target]))
@@ -24,10 +23,10 @@ export const chats = {
   async init() {
     try {
       const { current } = await chats.updateChatsInternal();
-      appLogger.info(`Telegram chats initialized. Loaded ${current} chats`);
+      appLogger.info(`Telegram allowlist initialized. Loaded ${current} users`);
 
       const str = Array.from(CHATS).map(([k, v]) => `${k}: ${v}`).join("\n")
-      logger.info(str, { asBox: true, title: "Chats" })
+      logger.info(str, { asBox: true, title: "Telegram users" })
     } catch (e) {
       appLogger.error(e);
       throw e;
@@ -36,12 +35,6 @@ export const chats = {
   getData() {
     invariant(CHATS, "Chats is not defined");
     return CHATS;
-  },
-  getChatIdByTarget(target: string): string | undefined {
-    for (const [chatId, label] of CHATS) {
-      if (label === target) return chatId;
-    }
-    return undefined;
   },
   async updateChatsInternal() {
     const prev = CHATS?.size ?? 0;

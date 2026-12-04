@@ -3,13 +3,11 @@ import {
 	backendInfoCmdCb,
 	botInfoCmdCb,
 	publicStartCmdCb,
-	revalidateChatsCmdCb,
 	revalidateUrlsCmdCb,
 	serverAlertCmdCb,
 	startCmdCb,
 	updateSkinCmdCb,
 	statusCmdCb,
-  chatsCmdCb,
 } from "./lib";
 
 export type CommandCtx = Parameters<Parameters<Bot["command"]>[1]>[0];
@@ -39,13 +37,6 @@ export const GUARD_COMMANDS: GuardCommand[] = [
 			private: statusCmdCb,
 		},
   },
-  {
-    name: "chats",
-    description: "Chats control",
-    handlers: {
-      private: chatsCmdCb,
-    }
-	},
 	{
 		name: "updateskin",
 		description: "Update players skin",
@@ -72,13 +63,6 @@ export const GUARD_COMMANDS: GuardCommand[] = [
 		description: "Alert on game server",
 		handlers: {
 			private: serverAlertCmdCb,
-		},
-	},
-	{
-		name: "revalidatechats",
-		description: "Update chats config",
-		handlers: {
-			private: revalidateChatsCmdCb,
 		},
 	},
 	{

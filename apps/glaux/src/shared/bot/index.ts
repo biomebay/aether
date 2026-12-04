@@ -56,14 +56,17 @@ export const bot = {
 				.catch((e) => this.logger.error(e));
 
 			const initCommands = () => {
-				const validateChatId = (chatId: string | number) => chats.getData().has(chatId.toString());
+				// Only direct messages are handled: the bot is a private admin
+				// tool now, groups and channels are ignored entirely.
+				const isAllowedUser = (ctx: { chat: { id: number } }) =>
+					chats.getData().has(String(ctx.chat.id));
 
 				try {
 					for (const { name, handlers } of GUARD_COMMANDS) {
 						instance.command(name, async (ctx) => {
-							const isValid = validateChatId(ctx.chat.id);
+							if (ctx.chat.type !== "private") return;
 
-							if (!isValid) {
+							if (!isAllowedUser(ctx)) {
 								if (handlers?.public) {
 									return handlers.public(ctx);
 								}
