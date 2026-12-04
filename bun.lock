@@ -341,7 +341,7 @@
 
     "@oslojs/encoding": ["@oslojs/encoding@1.1.0", "", {}, "sha512-70wQhgYmndg4GCPxPPxPGevRKqTIJ2Nh4OkiMWmDAVYsTQ+Ta7Sq+rPevXyXGdzr30/qZBnyOalCszoMxlyldQ=="],
 
-    "@projectfasberry/events": ["@projectfasberry/events@2.0.0", "https://npm.pkg.github.com/download/@projectfasberry/events/2.0.0/f505fc2ce6b57677b23a4b5e10f199db749c2c61", { "dependencies": { "@nats-io/nats-core": "^3.0.0", "@nats-io/transport-node": "^3.0.0" } }, "sha512-bouKYkdvHJatlHEj8D1m8PHfnxJ38u0tj7Yi3v45m+gaTTvcD+TzcTYEPuNvoMYCrRrryAMJLNyJXzweY2h5SA=="],
+    "@projectfasberry/events": ["@projectfasberry/events@2.0.0", "https://npm.pkg.github.com/download/@biomebay/events/2.0.0/f505fc2ce6b57677b23a4b5e10f199db749c2c61", { "dependencies": { "@nats-io/nats-core": "^3.0.0", "@nats-io/transport-node": "^3.0.0" } }, "sha512-bouKYkdvHJatlHEj8D1m8PHfnxJ38u0tj7Yi3v45m+gaTTvcD+TzcTYEPuNvoMYCrRrryAMJLNyJXzweY2h5SA=="],
 
     "@repo/config-biome": ["@repo/config-biome@workspace:pkgs/config-biome"],
 
