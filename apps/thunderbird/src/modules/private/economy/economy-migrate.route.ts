@@ -3,6 +3,7 @@ import { validatePermission } from "#/lib/validators";
 import { migrateBalances } from "#/modules/economy/wallet.model";
 import { buildRouteSummary } from "#/lib/routes";
 import { createAdminActivityLog } from "../private.model";
+import { withData } from "#/shared/schemas";
 
 const bodySchema = t.Optional(t.Object({
 	cursor: t.Optional(t.String({ maxLength: 32 })),
@@ -26,6 +27,14 @@ export const economyMigrate = new Elysia()
 		return { data: batch };
 	}, {
 		body: bodySchema,
+		response: {
+			200: withData(t.Object({
+				scanned: t.Number(),
+				migrated: t.Number(),
+				skipped: t.Number(),
+				nextCursor: t.Nullable(t.String()),
+			})),
+		},
 		detail: {
 			summary: buildRouteSummary("Migrate plugin balances into wallets"),
 		},

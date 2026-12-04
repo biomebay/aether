@@ -5,6 +5,7 @@ import { wrapError } from "@repo/shared/lib/helpers";
 import { buildRouteSummary } from "#/lib/routes";
 import { adjustBalance, findPlayer } from "./economy.model";
 import { createAdminActivityLog } from "../private.model";
+import { withData, withError } from "#/shared/schemas";
 
 const bodySchema = t.Object({
 	nickname: t.String({ minLength: 1, maxLength: 32 }),
@@ -49,6 +50,16 @@ export const economyAdjust = new Elysia()
 		}
 	}, {
 		body: bodySchema,
+		response: {
+			200: withData(t.Object({
+				nickname: t.String(),
+				currency: t.String(),
+				balance: t.Number(),
+				duplicate: t.Boolean(),
+			})),
+			400: withError(t.Literal("INSUFFICIENT_FUNDS")),
+			404: withError(t.Literal("PLAYER_NOT_FOUND")),
+		},
 		afterResponse: ({ permission, nickname: initiator, body }) => {
 			void createAdminActivityLog({
 				event: permission,
