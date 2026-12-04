@@ -3,6 +3,7 @@ import { validatePermission } from "#/lib/validators";
 import { wrapError } from "@repo/shared/lib/helpers";
 import { buildRouteSummary } from "#/lib/routes";
 import { decodeCursor, findPlayer, listLedger } from "./economy.model";
+import { withData, withError } from "#/shared/schemas";
 
 const querySchema = t.Object({
 	nickname: t.String({ minLength: 1, maxLength: 32 }),
@@ -23,9 +24,39 @@ export const economyLedger = new Elysia()
 		const page = await listLedger({ nickname, cursor, limit });
 
 		// The panel client unwraps the outer `data`; `meta` travels inside.
-		return { data: page };
+		return {
+			data: {
+				data: page.data.map((entry) => ({
+					...entry,
+					created_at: new Date(entry.created_at).toISOString(),
+				})),
+				meta: page.meta,
+			},
+		};
 	}, {
 		query: querySchema,
+		response: {
+			200: withData(t.Object({
+				data: t.Array(t.Object({
+					id: t.Number(),
+					created_at: t.String(),
+					nickname: t.String(),
+					currency: t.String(),
+					delta: t.Number(),
+					balance_after: t.Number(),
+					reason: t.String(),
+					order_id: t.Nullable(t.String()),
+					actor: t.Nullable(t.String()),
+					metadata: t.Any(),
+				})),
+				meta: t.Object({
+					hasNextPage: t.Boolean(),
+					endCursor: t.Optional(t.String()),
+				}),
+			})),
+			400: withError(t.Literal("INVALID_CURSOR")),
+			404: withError(t.Literal("PLAYER_NOT_FOUND")),
+		},
 		detail: {
 			summary: buildRouteSummary("Get a player ledger"),
 		},

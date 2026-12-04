@@ -84,8 +84,8 @@ export async function recordLoginEvent(input: LoginEventInput): Promise<boolean>
 		.execute();
 
 	if (isNew) {
-		// The Telegram/e-mail delivery is added with the recovery work; the
-		// event is stable and already carries everything a notifier needs.
+		// Delivery is not implemented; the event already carries everything a
+		// notifier needs.
 		try {
 			natsService.getInstance().publish(
 				SUBJECTS.EVENTS.AUTHORIZATION.LOGIN_NEW_DEVICE,

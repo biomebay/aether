@@ -474,7 +474,7 @@ export async function whaleReport(): Promise<WhaleReport> {
 	};
 }
 
-/** Economy alerts reuse the existing health fan-out (Gotify + Telegram). */
+/** Economy alerts reuse the existing health fan-out (Gotify via glaux). */
 export function sendEconomyAlert(message: string): void {
 	try {
 		natsService.getInstance().publish(

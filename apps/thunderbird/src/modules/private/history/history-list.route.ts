@@ -2,6 +2,7 @@ import { validatePermission } from "#/lib/validators";
 import { general } from "#/shared/database/general-db";
 import { buildRouteSummary } from "#/lib/routes";
 import Elysia, { t } from "elysia";
+import { withData, withError } from "#/shared/schemas";
 import { sql, type Kysely } from "kysely";
 
 /**
@@ -118,7 +119,10 @@ export const historyList = new Elysia()
     // travels inside it, like the other paginated private routes.
     return {
       data: {
-        data: rows,
+        data: rows.map((row) => ({
+          ...row,
+          created_at: new Date(row.created_at as Date | string).toISOString(),
+        })),
         meta: {
           hasNextPage,
           endCursor: rows.length > 0
@@ -129,6 +133,24 @@ export const historyList = new Elysia()
     };
   }, {
     query: querySchema,
+    response: {
+      200: withData(t.Object({
+        data: t.Array(t.Object({
+          id: t.Number(),
+          created_at: t.String(),
+          event: t.String(),
+          initiator: t.String(),
+          metadata: t.Any(),
+          severity: t.String(),
+          source: t.String(),
+        })),
+        meta: t.Object({
+          hasNextPage: t.Boolean(),
+          endCursor: t.Optional(t.String()),
+        }),
+      })),
+      400: withError(t.Union([t.Literal("INVALID_DATE"), t.Literal("INVALID_CURSOR")])),
+    },
     detail: {
       summary: buildRouteSummary("Get history list"),
     },

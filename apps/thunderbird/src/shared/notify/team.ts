@@ -12,7 +12,8 @@ type TeamApplicationNotice = {
 };
 
 /**
- * Sends the application to the staff chat through glaux `/internal/alerts`.
+ * Sends the application to the alert channel (Gotify) through glaux
+ * `/internal/alerts`.
  * Optional on purpose: without ALERT_* the application still lands in the DB
  * and only the notification is skipped.
  */

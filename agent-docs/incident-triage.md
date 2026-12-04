@@ -25,8 +25,7 @@ Read the boot log first: every resource logs
 | `Stopped: critical boot failure` | a `critical: true` resource did not start; the failing line is above it |
 
 A critical boot failure publishes `internal.health` before the rollback closes
-NATS, so it also reaches Gotify and Telegram. Manual alerts:
-`POST /internal/alerts` with an API key - see
+NATS, so it also reaches Gotify. Manual alerts (Gotify): `POST /internal/alerts` with an API key - see
 [glaux internal-alerts](../apps/glaux/agent-docs/internal-alerts.md).
 
 ## Non-critical degradation

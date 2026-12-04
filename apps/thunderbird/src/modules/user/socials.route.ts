@@ -66,9 +66,7 @@ const playerSocialsAvailable = new Elysia()
     },
   });
 
-const playerSocialsAddEvents = new Elysia().get("/add/events", async (ctx) => {
-  // const existsRequest = safeJsonParse<unknown>(existsRequestStr)
-});
+const playerSocialsAddEvents = new Elysia().get("/add/events", async () => { });
 
 const getSocialsAddCacheKey = (nickname: string, social: string) =>
   getRedisKey("internal", `socials:${nickname}:${social}:connect`);
