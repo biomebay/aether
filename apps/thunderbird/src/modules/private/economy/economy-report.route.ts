@@ -50,6 +50,89 @@ const adminOrderSchema = t.Object({
 const iso = (value: unknown) => new Date(value as string | Date).toISOString();
 const nullableIso = (value: unknown) => value == null ? null : iso(value);
 
+const moneyRecord = t.Record(t.String(), t.Number());
+
+const reconciliationSchema = t.Object({
+	balances: t.Object({
+		at: t.String(),
+		checked: t.Number(),
+		mismatchCount: t.Number(),
+		lotMismatch: t.Number(),
+		missingPlugin: t.Number(),
+		pendingProjection: t.Number(),
+		mismatches: t.Array(t.Object({
+			nickname: t.String(),
+			currency: t.String(),
+			wallet: t.Number(),
+			plugin: t.Number(),
+			delta: t.Number(),
+		})),
+		lotMismatches: t.Array(t.Object({
+			nickname: t.String(),
+			currency: t.String(),
+			wallet: t.Number(),
+			lots: t.Number(),
+			delta: t.Number(),
+		})),
+		missing: t.Array(t.Object({
+			nickname: t.String(),
+			currency: t.String(),
+		})),
+	}),
+	jobs: t.Object({
+		pending: t.Number(),
+		failed: t.Number(),
+		stuck: t.Number(),
+		oldestPendingAt: t.Nullable(t.String()),
+		failedSamples: t.Array(t.Object({
+			orderId: t.String(),
+			kind: t.String(),
+			error: t.Nullable(t.String()),
+			attempts: t.Number(),
+		})),
+	}),
+});
+
+const flowRowSchema = t.Object({
+	currency: t.String(),
+	reason: t.String(),
+	inflow: t.Number(),
+	outflow: t.Number(),
+	net: t.Number(),
+	operations: t.Number(),
+});
+
+const reportSchema = t.Object({
+	period: t.Object({ from: t.String(), to: t.String() }),
+	flows: t.Object({
+		rows: t.Array(flowRowSchema),
+		totals: t.Record(t.String(), t.Object({
+			inflow: t.Number(),
+			outflow: t.Number(),
+			net: t.Number(),
+		})),
+	}),
+	payments: t.Object({
+		orders: moneyRecord,
+		created: t.Number(),
+		succeeded: t.Number(),
+		refunded: t.Number(),
+		conversion: t.Number(),
+		revenueMinor: moneyRecord,
+		refundedMinor: moneyRecord,
+		netRevenueMinor: moneyRecord,
+		providerRefundsImplemented: t.Boolean(),
+		uniquePayers: t.Number(),
+		belkoinIssued: t.Number(),
+	}),
+	whales: t.Object({
+		totalBelkoin: t.Number(),
+		topAmount: t.Number(),
+		topShare: t.Number(),
+		holders: t.Number(),
+	}),
+});
+
 function parsePeriod(from?: string, to?: string): { from: Date; to: Date } | null {
 	const end = to ? new Date(to) : new Date();
 	const start = from ? new Date(from) : new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000);
@@ -67,8 +150,16 @@ export const economyReport = new Elysia()
 			grantJobsReport(),
 		]);
 
-		return { data: { balances, jobs } };
+		return {
+			data: {
+				balances: { ...balances, at: iso(balances.at) },
+				jobs: { ...jobs, oldestPendingAt: nullableIso(jobs.oldestPendingAt) },
+			},
+		};
 	}, {
+		response: {
+			200: withData(reconciliationSchema),
+		},
 		detail: {
 			summary: buildRouteSummary("Reconcile wallets with plugin balances"),
 		},
@@ -133,9 +224,20 @@ export const economyReport = new Elysia()
 			whaleReport(),
 		]);
 
-		return { data: { period, flows, payments, whales } };
+		return {
+			data: {
+				period: { from: iso(period.from), to: iso(period.to) },
+				flows: { rows: flows.rows, totals: flows.totals },
+				payments,
+				whales,
+			},
+		};
 	}, {
 		query: reportQuery,
+		response: {
+			200: withData(reportSchema),
+			400: withError(t.Literal("INVALID_PERIOD")),
+		},
 		detail: {
 			summary: buildRouteSummary("Economy faucet, sink and payments report"),
 		},
