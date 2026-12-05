@@ -15,6 +15,18 @@ export type BalanceMismatch = {
 	wallet: number;
 	plugin: number;
 	delta: number;
+	/**
+	 * `wallet_ahead` is a failed projection and safe to repair by writing the
+	 * wallet. `plugin_ahead` can be unimported in-game earnings; overwriting it
+	 * would destroy money, so it is alert-only.
+	 */
+	direction: "wallet_ahead" | "plugin_ahead";
+};
+
+export type PluginOnlyBalance = {
+	nickname: string;
+	currency: string;
+	plugin: number;
 };
 
 export type LotMismatch = {
@@ -35,6 +47,7 @@ export type ReconciliationReport = {
 	mismatches: BalanceMismatch[];
 	lotMismatches: LotMismatch[];
 	missing: { nickname: string; currency: string }[];
+	pluginOnly: PluginOnlyBalance[];
 };
 
 async function pluginBalances(): Promise<Map<string, number>> {
@@ -106,6 +119,7 @@ export async function reconcileBalances({ limit = 5_000 } = {}): Promise<Reconci
 	const mismatches: BalanceMismatch[] = [];
 	const lotMismatches: LotMismatch[] = [];
 	const missing: { nickname: string; currency: string }[] = [];
+	const walletKeys = new Set(wallets.map((wallet) => walletKey(wallet.currency, wallet.nickname)));
 	let missingPlugin = 0;
 	let pendingProjection = 0;
 
@@ -154,7 +168,18 @@ export async function reconcileBalances({ limit = 5_000 } = {}): Promise<Reconci
 			wallet: walletBalance,
 			plugin: pluginBalance,
 			delta: walletBalance - pluginBalance,
+			direction: walletBalance > pluginBalance ? "wallet_ahead" : "plugin_ahead",
 		});
+	}
+
+	// Plugin balances without a wallet are the blind spot of a wallet-first
+	// reconciliation. They are reported, never auto-credited.
+	const pluginOnly: PluginOnlyBalance[] = [];
+	for (const [key, pluginBalance] of plugin) {
+		if (walletKeys.has(key) || pluginBalance === 0) continue;
+
+		const [currency, nickname] = key.split(":");
+		pluginOnly.push({ nickname, currency, plugin: pluginBalance });
 	}
 
 	return {
@@ -167,6 +192,7 @@ export async function reconcileBalances({ limit = 5_000 } = {}): Promise<Reconci
 		mismatches: mismatches.slice(0, 100),
 		lotMismatches: lotMismatches.slice(0, 100),
 		missing: missing.slice(0, 100),
+		pluginOnly: pluginOnly.slice(0, 100),
 	};
 }
 
@@ -178,8 +204,13 @@ export async function repairReconciliation(
 	report: ReconciliationReport,
 	limit = 100,
 ): Promise<{ enqueued: number; lotRepaired: number }> {
+	// Only a wallet-ahead mismatch is a failed projection. A plugin-ahead
+	// balance may be unimported in-game income; writing the wallet would erase
+	// it, so that direction is alert-only.
 	const candidates = [
-		...report.mismatches.map((item) => ({ nickname: item.nickname, currency: item.currency })),
+		...report.mismatches
+			.filter((item) => item.direction === "wallet_ahead")
+			.map((item) => ({ nickname: item.nickname, currency: item.currency })),
 		...report.missing.map((item) => ({ nickname: item.nickname, currency: item.currency })),
 	].slice(0, limit);
 

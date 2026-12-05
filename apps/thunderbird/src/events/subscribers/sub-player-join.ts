@@ -2,6 +2,7 @@ import { natsService } from "#/shared/nats/client";
 import { SUBJECTS } from "#/shared/nats/subjects";
 import { logErrorMsg } from "#/shared/observability/log";
 import { general } from "#/shared/database/general-db";
+import { projectOnJoin } from "#/modules/economy/wallet.model";
 import type { NatsConnection } from "@nats-io/nats-core";
 import { logger } from "@repo/shared/utils/logger";
 import { subscribeGeneralPlayerJoin, subscribeGeneralPlayerQuit } from "@projectfasberry/events"
@@ -74,6 +75,10 @@ async function handlePresence(payload: Presence, type: "join" | "quit") {
 		// Record first: on quit the session must be closed before the referral
 		// check reads playtime, otherwise the last session is not counted.
 		await recordActivity(payload, type);
+
+		// CMI/PlayerPoints create their rows on the first join; this is the
+		// first moment a delayed reward can be projected successfully.
+		if (type === "join") await projectOnJoin(nickname);
 
 		pushToReferral({ nickname });
 	} catch (e) {

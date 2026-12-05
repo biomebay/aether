@@ -144,9 +144,13 @@ export const CRON_JOBS = [
       if (balances.mismatchCount > 0) {
         const sample = balances.mismatches
           .slice(0, 5)
-          .map((item) => `${item.nickname} ${item.currency}: ledger ${item.wallet}, plugin ${item.plugin}`)
+          .map((item) => `${item.nickname} ${item.currency}: ledger ${item.wallet}, plugin ${item.plugin} (${item.direction})`)
           .join("; ");
         problems.push(`${balances.mismatchCount} mismatches (${sample})`);
+      }
+
+      if (balances.pluginOnly.length > 0) {
+        problems.push(`${balances.pluginOnly.length} plugin balances without a wallet (alert-only)`);
       }
 
       if (jobs.failed > 0) problems.push(`${jobs.failed} failed grant jobs`);

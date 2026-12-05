@@ -23,6 +23,7 @@ function emptyReport() {
 		mismatches: [],
 		lotMismatches: [],
 		missing: [],
+		pluginOnly: [],
 	};
 }
 
@@ -77,8 +78,8 @@ describe("repairReconciliation", () => {
 			...emptyReport(),
 			mismatchCount: 2,
 			mismatches: [
-				{ nickname: "Steve", currency: "BELKOIN", wallet: 10, plugin: 5, delta: 5 },
-				{ nickname: "Steve", currency: "RUB", wallet: 10, plugin: 5, delta: 5 },
+				{ nickname: "Steve", currency: "BELKOIN", wallet: 10, plugin: 5, delta: 5, direction: "wallet_ahead" },
+				{ nickname: "Steve", currency: "RUB", wallet: 10, plugin: 5, delta: 5, direction: "wallet_ahead" },
 			],
 			missing: [{ nickname: "Alex", currency: "CHARISM" }],
 			lotMismatches: [
@@ -92,6 +93,18 @@ describe("repairReconciliation", () => {
 		expect(result).toEqual({ enqueued: 2, lotRepaired: 1 });
 	});
 
+	it("does not repair a plugin-ahead balance", async () => {
+		const result = await reconciliation.repairReconciliation({
+			...emptyReport(),
+			mismatchCount: 1,
+			mismatches: [
+				{ nickname: "Steve", currency: "CHARISM", wallet: 5, plugin: 10, delta: -5, direction: "plugin_ahead" },
+			],
+		});
+
+		expect(result).toEqual({ enqueued: 0, lotRepaired: 0 });
+	});
+
 	it("caps the number of enqueued repairs", async () => {
 		const mismatches = Array.from({ length: 5 }, (_, index) => ({
 			nickname: `player${index}`,
@@ -99,6 +112,7 @@ describe("repairReconciliation", () => {
 			wallet: 1,
 			plugin: 0,
 			delta: 1,
+			direction: "wallet_ahead" as const,
 		}));
 
 		const result = await reconciliation.repairReconciliation({

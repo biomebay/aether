@@ -66,6 +66,7 @@ const reconciliationSchema = t.Object({
 			wallet: t.Number(),
 			plugin: t.Number(),
 			delta: t.Number(),
+			direction: t.UnionEnum(["wallet_ahead", "plugin_ahead"]),
 		})),
 		lotMismatches: t.Array(t.Object({
 			nickname: t.String(),
@@ -77,6 +78,11 @@ const reconciliationSchema = t.Object({
 		missing: t.Array(t.Object({
 			nickname: t.String(),
 			currency: t.String(),
+		})),
+		pluginOnly: t.Array(t.Object({
+			nickname: t.String(),
+			currency: t.String(),
+			plugin: t.Number(),
 		})),
 	}),
 	jobs: t.Object({

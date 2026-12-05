@@ -849,6 +849,34 @@ export async function flushProjections(results: ApplyResult[]): Promise<void> {
 	}
 }
 
+/**
+ * A player who joins after a delayed reward may have a wallet that never
+ * reached the plugin because CMI/PlayerPoints had no row yet. The join event
+ * is the first moment the projection can succeed; enqueue a fresh job per
+ * wallet instead of waiting for the six-hour reconciliation.
+ */
+export async function projectOnJoin(nickname: string): Promise<void> {
+	const wallets = await general
+		.selectFrom("wallets")
+		.select("currency")
+		.where("nickname", "=", nickname)
+		.execute();
+
+	// A player can reconnect several times in a row. A ten-minute bucket keeps
+	// the outbox small while still allowing a retry after a failed projection.
+	const bucket = Math.floor(Date.now() / (10 * 60_000));
+
+	for (const wallet of wallets) {
+		if (!isCurrency(wallet.currency)) continue;
+
+		await enqueueGrantJob({
+			orderId: `projection:join:${nickname}:${wallet.currency}:${bucket}`,
+			kind: wallet.currency,
+			payload: { nickname, currency: wallet.currency },
+		});
+	}
+}
+
 for (const currency of CURRENCIES) {
 	registerGrantHandler(currency, async (payload) => {
 		await syncProjection(String(payload.nickname), currency);
