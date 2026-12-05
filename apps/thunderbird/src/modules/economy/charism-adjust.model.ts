@@ -185,17 +185,9 @@ export async function applyCharismAdjustment(input: CharismAdjustmentInput): Pro
 		}
 	}
 
-	let before = adjustment.before_balance === null ? null : Number(adjustment.before_balance);
-	let current: number;
-
 	try {
-		current = await readCmiBalance(nickname, true);
-	} catch (error) {
-		// The player has no CMI row yet (never joined, or a nickname mismatch).
-		// Record the failure so the cron backs off; the join hook retries it.
-		await markFailed(String(adjustment.id), error);
-		throw error;
-	}
+		let before = adjustment.before_balance === null ? null : Number(adjustment.before_balance);
+		let current = await readCmiBalance(nickname, true);
 
 	// A previous attempt may have delivered and died before bookkeeping.
 	if (before !== null && current === before + delta) {
@@ -225,7 +217,6 @@ export async function applyCharismAdjustment(input: CharismAdjustmentInput): Pro
 
 		if (before !== null && current !== before + delta) {
 			if (delta < 0 && current < Math.abs(delta)) {
-				await markFailed(String(adjustment.id), new Error("INSUFFICIENT_FUNDS"));
 				throw new Error("INSUFFICIENT_FUNDS");
 			}
 
@@ -265,7 +256,6 @@ export async function applyCharismAdjustment(input: CharismAdjustmentInput): Pro
 					}
 				}
 			} catch (error) {
-				await markFailed(String(adjustment.id), error);
 				throw error;
 			}
 		}
@@ -290,6 +280,13 @@ export async function applyCharismAdjustment(input: CharismAdjustmentInput): Pro
 	await updateCache(nickname, current);
 
 	return { balance: current, entry, duplicate: false };
+	} catch (error) {
+		if (!(error instanceof Error && error.message === "CHARISM_ADJUSTMENT_IN_PROGRESS")) {
+			await markFailed(String(adjustment.id), error).catch(() => {});
+		}
+
+		throw error;
+	}
 }
 
 /** Pure command line, kept separate for a unit test without a game server. */
