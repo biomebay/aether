@@ -17,6 +17,17 @@ describe("currency guard", () => {
 	});
 });
 
+describe("plugin balance normalisation", () => {
+	it("clamps debt to zero", () => {
+		expect(wallet.toNonNegativeWhole(-10)).toBe(0);
+	});
+
+	it("rounds fractional plugin balances", () => {
+		expect(wallet.toNonNegativeWhole(2.4)).toBe(2);
+		expect(wallet.toNonNegativeWhole(2.6)).toBe(3);
+	});
+});
+
 describe("wallet reads", () => {
 	it("falls back to the plugin balance for a walletless player", async () => {
 		expect(await wallet.getBalance("nobody", "BELKOIN")).toBe(0);

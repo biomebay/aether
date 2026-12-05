@@ -45,9 +45,11 @@ function isUniqueViolation(error: unknown): boolean {
 /**
  * Wallets are integer units. CMI stores `Balance` as a double and float math
  * leaves values like `2.400000000000004`, so every plugin read is rounded.
+ * Debt is disabled: a negative plugin balance is clamped to 0 before it can
+ * seed a wallet, because the ledger enforces a non-negative balance.
  */
-function toWhole(value: number): number {
-	return Math.round(value);
+export function toNonNegativeWhole(value: number): number {
+	return Math.max(0, Math.round(value));
 }
 
 async function pluginBalance(nickname: string, currency: Currency): Promise<number> {
@@ -59,7 +61,7 @@ async function pluginBalance(nickname: string, currency: Currency): Promise<numb
 			.where("playerpoints_username_cache.username", "=", nickname)
 			.executeTakeFirst();
 
-		return toWhole(Number(row?.balance ?? 0));
+		return toNonNegativeWhole(Number(row?.balance ?? 0));
 	}
 
 	const row = await bisquite
@@ -68,7 +70,7 @@ async function pluginBalance(nickname: string, currency: Currency): Promise<numb
 		.where("username", "=", nickname)
 		.executeTakeFirst();
 
-	return toWhole(Number(row?.balance ?? 0));
+	return toNonNegativeWhole(Number(row?.balance ?? 0));
 }
 
 /**
