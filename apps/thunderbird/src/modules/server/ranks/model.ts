@@ -103,10 +103,21 @@ async function enqueueRankGrant(
  * with `granted_at` set by the one-off import, and this function skips it.
  */
 export async function checkRanks(nickname: string): Promise<{ enqueued: number; earned: number }> {
-	const ranks = await listRanks();
-	const playtime = await getPlaytimeSeconds([nickname]);
-	const total = seconds(playtime.get(nickname.toLowerCase()) ?? 0);
 	const lower = nickname.toLowerCase();
+	const account = await general
+		.selectFrom("players")
+		.select("nickname")
+		.where("lower_case_nickname", "=", lower)
+		.executeTakeFirst();
+
+	// A playtime row can carry a legacy typo or a name that has no account.
+	// Never enqueue an LP grant for a nickname that cannot be resolved.
+	if (!account) return { enqueued: 0, earned: 0 };
+
+	const canonical = account.nickname;
+	const ranks = await listRanks();
+	const playtime = await getPlaytimeSeconds([canonical]);
+	const total = seconds(playtime.get(lower) ?? 0);
 	let enqueued = 0;
 	let earned = 0;
 
@@ -117,7 +128,7 @@ export async function checkRanks(nickname: string): Promise<{ enqueued: number; 
 		await general
 			.insertInto("player_ranks")
 			.values({
-				nickname,
+				nickname: canonical,
 				lower_nickname: lower,
 				rank_key: rank.key,
 				source: "playtime",
@@ -136,7 +147,7 @@ export async function checkRanks(nickname: string): Promise<{ enqueued: number; 
 
 		// Newly inserted rows and old pending rows both reach this branch; the
 		// grant job is idempotent by (order_id, kind).
-		if (await enqueueRankGrant(nickname, rank)) enqueued += 1;
+		if (await enqueueRankGrant(canonical, rank)) enqueued += 1;
 	}
 
 	return { enqueued, earned };
