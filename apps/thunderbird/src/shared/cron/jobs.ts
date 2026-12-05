@@ -229,6 +229,22 @@ export const CRON_JOBS = [
     lockTtlMs: 4 * 60_000
   }),
   defineJob({
+    name: "check-ranks",
+    cron: "*/10 * * * *",
+    callback: async () => {
+      const { checkAllRanks } = await import("#/modules/server/ranks/model");
+      const { scanned, enqueued } = await checkAllRanks();
+
+      if (enqueued > 0) {
+        cronLogger.info(`Ranks: enqueued ${enqueued} grants after scanning ${scanned} playtime leaders`);
+      }
+    },
+    immediately: false,
+    schedule: true,
+    allowIsDev: true,
+    lockTtlMs: 9 * 60_000
+  }),
+  defineJob({
     name: "clean-old-history",
     cron: "0 30 4 * * *",
     callback: async () => {

@@ -1032,6 +1032,38 @@ export const charismAdjustments = pgTable(
 	],
 );
 
+export const prestigeRanks = pgTable(
+	"prestige_ranks",
+	{
+		key: text().primaryKey(),
+		title: text().notNull(),
+		lpGroup: text("lp_group").notNull(),
+		playtimeSeconds: bigint("playtime_seconds", { mode: "number" }).notNull(),
+		sortOrder: integer("sort_order").notNull(),
+		active: boolean().default(true).notNull(),
+	},
+	(table) => [
+		check("prestige_ranks_playtime_check", sql`${table.playtimeSeconds} >= 0`),
+	],
+);
+
+export const playerRanks = pgTable(
+	"player_ranks",
+	{
+		id: bigserial({ mode: "bigint" }).primaryKey().notNull(),
+		nickname: text().notNull(),
+		lowerNickname: text("lower_nickname").notNull(),
+		rankKey: text("rank_key").notNull().references(() => prestigeRanks.key),
+		source: text().default("playtime").notNull(),
+		grantedAt: timestamp("granted_at", { withTimezone: true, mode: "string" }),
+		createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+	},
+	(table) => [
+		unique("player_ranks_lower_rank_uq", ["lowerNickname", "rankKey"]),
+		index("player_ranks_pending_idx").using("btree", table.grantedAt.asc().nullsLast().op("timestamptz_ops")).where(sql`"granted_at" IS NULL`),
+	],
+);
+
 export const teamApplications = pgTable(
 	"team_applications",
 	{

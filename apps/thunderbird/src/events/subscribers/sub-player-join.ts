@@ -4,6 +4,7 @@ import { logErrorMsg } from "#/shared/observability/log";
 import { general } from "#/shared/database/general-db";
 import { projectOnJoin } from "#/modules/economy/wallet.model";
 import { processCharismAdjustmentsForNickname } from "#/modules/economy/charism-adjust.model";
+import { checkRanks } from "#/modules/server/ranks/model";
 import type { NatsConnection } from "@nats-io/nats-core";
 import { logger } from "@repo/shared/utils/logger";
 import { subscribeGeneralPlayerJoin, subscribeGeneralPlayerQuit } from "@projectfasberry/events"
@@ -83,6 +84,7 @@ async function handlePresence(payload: Presence, type: "join" | "quit") {
 		if (type === "join") {
 			await projectOnJoin(nickname);
 			await processCharismAdjustmentsForNickname(nickname);
+			await checkRanks(nickname);
 		}
 
 		pushToReferral({ nickname });

@@ -10,6 +10,7 @@ import { validateBannedStatus } from "#/lib/validators";
 import { skinGroup } from "./skin";
 import { referrals } from "./referals";
 import { resourcePack } from "#/modules/server/resourcepack";
+import { ranks } from "./ranks";
 
 export const serverGroup = new Elysia()
 	.group("/server", (app) => app
@@ -23,6 +24,7 @@ export const serverGroup = new Elysia()
 			.use(tasks)
 			.use(skinGroup)
 			.use(referrals)
+			.use(ranks)
 		)
 		.group("", app => app
 			.use(validateBannedStatus())
