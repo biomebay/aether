@@ -25,4 +25,8 @@ export const fakeProvider: PaymentProvider = {
 		// The fake provider has no callbacks; the admin route settles directly.
 		return null;
 	},
+
+	async refund({ orderId }) {
+		return { providerRefundId: `fake-refund:${orderId}` };
+	},
 };

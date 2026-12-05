@@ -15,6 +15,7 @@ import { lands } from "./lands";
 import { api } from "./api";
 import { releases } from "./releases";
 import { economy } from "./economy";
+import { legalPrivate } from "./legal";
 import { servers } from "./servers";
 import { metrics } from "./metrics";
 import { teamPrivate } from "./team";
@@ -50,6 +51,7 @@ const entities = new Elysia()
     .use(lands)
     .use(releases)
     .use(economy)
+    .use(legalPrivate)
     .use(servers)
     .use(skinsPrivate)
     .use(content)

@@ -16,6 +16,8 @@ import {
 } from "./orders.model";
 import { PROVIDER_NAMES } from "./types";
 import { getProvider, listProviders } from "./providers";
+import { getEnv } from "#/shared/env";
+import { authorizeInvoice, getCurrentOffer, getProviderEnabled, LegalError } from "./legal.model";
 import { withData, withError } from "#/shared/schemas";
 import type { OrderView } from "./orders.model";
 
@@ -29,6 +31,7 @@ const orderSchema = t.Object({
 	payUrl: t.Nullable(t.String()),
 	expiresAt: t.String(),
 	refundedBelkoin: t.Optional(t.Number()),
+	refundStatus: t.Optional(t.String()),
 });
 
 /** `expiresAt` is a Date in the model, an ISO string on the wire. */
@@ -40,15 +43,14 @@ const invoiceSchema = t.Object({
 	provider: t.UnionEnum(PROVIDER_NAMES),
 	amountMinor: t.Integer({ minimum: 1, maximum: 100_000_000_000 }),
 	currency: t.UnionEnum(["RUB"]),
+	offerVersion: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+	offerAcceptedAt: t.Optional(t.String({ maxLength: 64 })),
+	receiptContact: t.Optional(t.String({ maxLength: 200 })),
+	receiptContactType: t.Optional(t.UnionEnum(["email", "phone"])),
 });
 
-/** Behind Traefik the internal request URL is localhost; use the forwarded host. */
-function publicOrigin(request: Request): string {
-	const proto = request.headers.get("x-forwarded-proto") ?? "https";
-	const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-
-	return host ? `${proto}://${host}` : new URL(request.url).origin;
-}
+const hashValue = (value: string | null | undefined) =>
+	value ? new Bun.CryptoHasher("sha256").update(value).digest("hex") : null;
 
 function page(title: string, body: string): string {
 	return `<!doctype html>
@@ -132,9 +134,42 @@ const fakeCheckout = new Elysia()
 		return { data: result };
 	});
 
+const publicPayments = new Elysia()
+	.get("/offers/current", async () => {
+		const offer = await getCurrentOffer();
+
+		return {
+			data: offer
+				? { version: offer.version, effectiveFrom: new Date(offer.effective_from).toISOString() }
+				: null,
+		};
+	}, {
+		response: {
+			200: withData(t.Nullable(t.Object({
+				version: t.String(),
+				effectiveFrom: t.String(),
+			}))),
+		},
+		detail: { summary: buildRouteSummary("Get the current store offer") },
+	})
+	.get("/return", async ({ query }) => {
+		const order = query.orderId ? await getOrder(query.orderId) : null;
+		const target = new URL("/store/cart", getEnv().PUBLIC_APP_URL);
+
+		target.searchParams.set("payment", order?.status ?? "unknown");
+		if (query.orderId) target.searchParams.set("orderId", query.orderId);
+
+		return Response.redirect(target.toString(), 302);
+	}, {
+		query: t.Object({
+			orderId: t.Optional(t.String({ maxLength: 64 })),
+		}),
+		detail: { summary: buildRouteSummary("Return from a payment provider") },
+	});
+
 const invoices = new Elysia()
 	.use(defineRequiredUser())
-	.get("/providers", () => ({ data: listProviders() }), {
+	.get("/providers", async () => ({ data: await listProviders() }), {
 		response: {
 			200: withData(t.Array(t.Object({
 				name: t.String(),
@@ -146,16 +181,38 @@ const invoices = new Elysia()
 	})
 	.post("/invoice", async ({ body, nickname, request, status }) => {
 		try {
+			if (!(await getProviderEnabled(body.provider))) {
+				return status(400, wrapError("PROVIDER_DISABLED"));
+			}
+
+			const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+			const ip = forwarded ?? request.headers.get("x-real-ip") ?? "";
+			const userAgent = request.headers.get("user-agent") ?? "";
+
+			const legal = await authorizeInvoice({
+				nickname,
+				provider: body.provider,
+				amountMinor: body.amountMinor,
+				currency: body.currency,
+				offerVersion: body.offerVersion,
+				offerAcceptedAt: body.offerAcceptedAt,
+				receiptContact: body.receiptContact,
+				receiptContactType: body.receiptContactType,
+				ipHash: hashValue(ip),
+				userAgentHash: hashValue(userAgent),
+			});
+
 			const order = await createPaymentInvoice({
 				nickname,
 				providerName: body.provider,
 				amountMinor: body.amountMinor,
 				currency: body.currency,
-				origin: publicOrigin(request),
+				legal,
 			});
 
 			return { data: toOrderDto(order) };
 		} catch (error) {
+			if (error instanceof LegalError) return status(400, wrapError(error.code));
 			if (error instanceof PaymentError) return status(400, wrapError(error.code));
 
 			throw error;
@@ -226,6 +283,7 @@ export const paymentWebhook = new Elysia()
 		const provider = getProvider(params.provider);
 
 		if (!provider || !provider.isConfigured()) return status(404, wrapError("PROVIDER_NOT_FOUND"));
+		if (!(await getProviderEnabled(params.provider))) return status(503, wrapError("PROVIDER_DISABLED"));
 
 		let event;
 
@@ -298,6 +356,7 @@ export const paymentWebhook = new Elysia()
 
 export const payments = new Elysia()
 	.group("/payments", (app) => app
+		.use(publicPayments)
 		.use(invoices)
 		.use(refunds)
 		.use(fakeCheckout)

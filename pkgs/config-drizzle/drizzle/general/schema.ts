@@ -1064,6 +1064,72 @@ export const playerRanks = pgTable(
 	],
 );
 
+export const accountLegal = pgTable(
+	"account_legal",
+	{
+		accountId: integer("account_id").primaryKey().references(() => accounts.id, { onDelete: "cascade", onUpdate: "cascade" }),
+		ageBand: text("age_band").notNull(),
+		purchasesBlocked: boolean("purchases_blocked").default(false).notNull(),
+		dailyLimitMinor: bigint("daily_limit_minor", { mode: "number" }),
+		monthlyLimitMinor: bigint("monthly_limit_minor", { mode: "number" }),
+		updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+	},
+	(table) => [
+		check("account_legal_age_band_check", sql`${table.ageBand} IN ('<14', '14-17', '18+')`),
+		check("account_legal_limits_check", sql`(${table.dailyLimitMinor} IS NULL OR ${table.dailyLimitMinor} >= 0) AND (${table.monthlyLimitMinor} IS NULL OR ${table.monthlyLimitMinor} >= 0)`),
+	],
+);
+
+export const parentalConsents = pgTable(
+	"parental_consents",
+	{
+		id: bigserial({ mode: "bigint" }).primaryKey().notNull(),
+		accountId: integer("account_id").notNull().references(() => accounts.id, { onDelete: "cascade", onUpdate: "cascade" }),
+		version: text().notNull(),
+		textHash: text("text_hash").notNull(),
+		confirmedBy: text("confirmed_by").notNull(),
+		confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+		revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "string" }),
+		metadata: jsonb().default({}).notNull(),
+	},
+	(table) => [
+		index("parental_consents_active_idx").using("btree", table.accountId.asc().nullsLast().op("int4_ops"), table.confirmedAt.asc().nullsLast().op("timestamptz_ops")).where(sql`"revoked_at" IS NULL`),
+	],
+);
+
+export const storeOffers = pgTable("store_offers", {
+	version: text().primaryKey(),
+	textHash: text("text_hash").notNull(),
+	effectiveFrom: timestamp("effective_from", { withTimezone: true, mode: "string" }).notNull(),
+	createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+});
+
+export const offerAcceptances = pgTable(
+	"offer_acceptances",
+	{
+		id: bigserial({ mode: "bigint" }).primaryKey().notNull(),
+		orderId: text("order_id").notNull(),
+		accountId: integer("account_id").notNull().references(() => accounts.id, { onDelete: "cascade", onUpdate: "cascade" }),
+		offerVersion: text("offer_version").notNull().references(() => storeOffers.version),
+		amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+		currency: text().notNull(),
+		acceptedAt: timestamp("accepted_at", { withTimezone: true, mode: "string" }).notNull(),
+		ipHash: text("ip_hash"),
+		userAgentHash: text("user_agent_hash"),
+		createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+	},
+	(table) => [
+		unique("offer_acceptances_order_uq", ["orderId"]),
+	],
+);
+
+export const paymentProviderSettings = pgTable("payment_provider_settings", {
+	provider: text().primaryKey(),
+	enabled: boolean().default(true).notNull(),
+	updatedBy: text("updated_by"),
+	updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+});
+
 export const teamApplications = pgTable(
 	"team_applications",
 	{

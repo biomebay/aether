@@ -8,6 +8,7 @@ import { nanoid } from "nanoid";
 import { sql, type Selectable } from "kysely";
 import { getProvider } from "./providers";
 import { registerGrantHandler } from "#/modules/economy/grant-jobs.model";
+import { recordOfferAcceptance, type InvoiceLegal } from "./legal.model";
 import { fromMinor, type PaymentProviderName, type PaymentStatus } from "./types";
 
 const db = general;
@@ -26,6 +27,7 @@ export type OrderView = {
 	payUrl: string | null;
 	expiresAt: Date;
 	refundedBelkoin?: number;
+	refundStatus?: string;
 };
 
 export class PaymentError extends Error {
@@ -51,6 +53,7 @@ function view(row: OrderRow, extra?: Pick<OrderView, "refundedBelkoin">): OrderV
 		belkoin: Number(row.belkoin),
 		payUrl: row.pay_url,
 		expiresAt: row.expires_at,
+		refundStatus: row.refund_status,
 		...extra,
 	};
 }
@@ -64,13 +67,13 @@ export async function createPaymentInvoice({
 	providerName,
 	amountMinor,
 	currency,
-	origin,
+	legal,
 }: {
 	nickname: string;
 	providerName: PaymentProviderName;
 	amountMinor: number;
 	currency: string;
-	origin: string;
+	legal: InvoiceLegal | null;
 }): Promise<OrderView> {
 	const provider = getProvider(providerName);
 	if (!provider || !provider.isConfigured()) throw new PaymentError("PROVIDER_NOT_CONFIGURED");
@@ -85,26 +88,48 @@ export async function createPaymentInvoice({
 	const orderId = nanoid(12);
 	const expiresAt = new Date(Date.now() + ttlMinutes() * 60 * 1000);
 
-	const [order] = await db
-		.insertInto("orders")
-		.values({
-			order_id: orderId,
-			nickname,
-			provider: providerName,
-			amount_minor: amountMinor,
-			currency,
-			belkoin: priced.amount,
-			rate: priced.conversion.rate,
-			spread: priced.conversion.spread,
-			expires_at: expiresAt,
-		})
-		.returningAll()
-		.execute();
+	const [order] = await db.transaction().execute(async (trx) => {
+		const [row] = await trx
+			.insertInto("orders")
+			.values({
+				order_id: orderId,
+				nickname,
+				provider: providerName,
+				amount_minor: amountMinor,
+				currency,
+				belkoin: priced.amount,
+				rate: priced.conversion.rate,
+				spread: priced.conversion.spread,
+				expires_at: expiresAt,
+				offer_version: legal?.offerVersion ?? null,
+				offer_accepted_at: legal?.offerAcceptedAt ?? null,
+				receipt_contact: legal?.receiptContact ?? null,
+				receipt_contact_type: legal?.receiptContactType ?? null,
+			})
+			.returningAll()
+			.execute();
+
+		if (legal) {
+			await recordOfferAcceptance(trx, legal, orderId, amountMinor, currency);
+		}
+
+		return [row];
+	});
 
 	let invoice;
 
 	try {
-		invoice = await provider.createInvoice({ orderId, amountMinor, currency, expiresAt, origin });
+		invoice = await provider.createInvoice({
+			orderId,
+			amountMinor,
+			currency,
+			expiresAt,
+			origin: getEnv().PUBLIC_API_URL,
+			callbackUrl: `${getEnv().PUBLIC_API_URL}/payments/webhook/${providerName}`,
+			returnUrl: `${getEnv().PUBLIC_API_URL}/payments/return`,
+			receiptContact: legal?.receiptContact ?? null,
+			receiptContactType: legal?.receiptContactType ?? null,
+		});
 	} catch (error) {
 		await db
 			.updateTable("orders")
@@ -243,14 +268,49 @@ export async function refundPayment({
 	const refund = await refundTopup({ orderId, actor, adminReason });
 	if (!refund) throw new Error("NOTHING_TO_REFUND");
 
+	// The ledger refund is authoritative for the player balance. The acquirer
+	// refund is a separate state: an unimplemented or failed provider refund must
+	// stay visible as `provider_pending`, never as a silent success.
+	let refundStatus = "provider_pending";
+	let providerRefundId: string | null = null;
+
+	const provider = getProvider(order.provider);
+
+	if (provider?.refund) {
+		try {
+			const providerRefund = await provider.refund({
+				orderId,
+				providerPaymentId: order.provider_payment_id ?? "",
+				amountMinor: Number(order.amount_minor),
+				currency: order.currency,
+				reason: adminReason,
+			});
+
+			refundStatus = "refunded";
+			providerRefundId = providerRefund.providerRefundId;
+		} catch {
+			refundStatus = "provider_pending";
+		}
+	}
+
 	await db
 		.updateTable("orders")
-		.set({ status: "refunded", refunded_at: new Date() })
+		.set({
+			status: "refunded",
+			refunded_at: new Date(),
+			refund_status: refundStatus,
+			provider_refund_id: providerRefundId,
+		})
 		.where("order_id", "=", orderId)
 		.execute();
 
 	return view(
-		{ ...order, status: "refunded" },
+		{
+			...order,
+			status: "refunded",
+			refund_status: refundStatus,
+			provider_refund_id: providerRefundId,
+		},
 		{ refundedBelkoin: refund.amount },
 	);
 }
@@ -369,6 +429,7 @@ export async function listAllOrders({
 			expiresAt: row.expires_at,
 			paidAt: row.paid_at,
 			refundedAt: row.refunded_at,
+			refundStatus: row.refund_status,
 		})),
 		meta: {
 			hasNextPage,

@@ -28,6 +28,8 @@ const envSchema = z.object({
   VOLUME_URL: z.url(),
   /** Public API origin used for presigned avatar URLs in skin payloads. */
   PUBLIC_API_URL: z.url().optional().default("https://api.fasberry.fun"),
+  /** Public app origin used for the payment return redirect. */
+  PUBLIC_APP_URL: z.url().optional().default("https://app.fasberry.fun"),
   MINIO_ACCESS_KEY: z.string().min(1),
   MINIO_SECRET_KEY: z.string().min(1),
   REDIS_HOST: z.string().min(1),

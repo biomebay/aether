@@ -33,4 +33,7 @@ export const sbpProvider: PaymentProvider = {
 	async verifyWebhook(): Promise<WebhookEvent | null> {
 		throw new Error("SBP_NOT_IMPLEMENTED");
 	},
+	async refund() {
+		throw new Error("SBP_REFUND_NOT_IMPLEMENTED");
+	},
 };

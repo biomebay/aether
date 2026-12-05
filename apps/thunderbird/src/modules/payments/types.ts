@@ -17,6 +17,24 @@ export type CreateInvoiceInput = {
 	expiresAt: Date;
 	/** Public API origin, used to build the fake checkout link. */
 	origin: string;
+	/** Configured provider callback, not a forwarded request host. */
+	callbackUrl: string;
+	/** Configured return URL, usually the API redirect route. */
+	returnUrl: string;
+	receiptContact: string | null;
+	receiptContactType: "email" | "phone" | null;
+};
+
+export type RefundInput = {
+	orderId: string;
+	providerPaymentId: string;
+	amountMinor: number;
+	currency: string;
+	reason: string;
+};
+
+export type RefundResult = {
+	providerRefundId: string;
 };
 
 export type Invoice = {
@@ -41,6 +59,8 @@ export interface PaymentProvider {
 	isConfigured(): boolean;
 	createInvoice(input: CreateInvoiceInput): Promise<Invoice>;
 	verifyWebhook(ctx: Context): Promise<WebhookEvent | null>;
+	/** Optional until the acquirer's refund API is implemented. */
+	refund?(input: RefundInput): Promise<RefundResult>;
 }
 
 /** Decodes a minor-unit amount into the currency's major units for rates. */
