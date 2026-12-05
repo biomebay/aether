@@ -186,7 +186,16 @@ export async function applyCharismAdjustment(input: CharismAdjustmentInput): Pro
 	}
 
 	let before = adjustment.before_balance === null ? null : Number(adjustment.before_balance);
-	let current = await readCmiBalance(nickname, true);
+	let current: number;
+
+	try {
+		current = await readCmiBalance(nickname, true);
+	} catch (error) {
+		// The player has no CMI row yet (never joined, or a nickname mismatch).
+		// Record the failure so the cron backs off; the join hook retries it.
+		await markFailed(String(adjustment.id), error);
+		throw error;
+	}
 
 	// A previous attempt may have delivered and died before bookkeeping.
 	if (before !== null && current === before + delta) {
