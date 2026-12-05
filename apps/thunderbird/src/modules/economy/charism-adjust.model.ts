@@ -58,32 +58,39 @@ async function findLedger(orderId: string, reason: string): Promise<Selectable<L
 		.executeTakeFirst();
 }
 
+function isUniqueViolation(error: unknown): boolean {
+	return typeof error === "object" && error !== null && (error as { code?: string }).code === "23505";
+}
+
 async function insertLedger(
 	input: CharismAdjustmentInput,
 	balance: number,
 ): Promise<Selectable<LedgerEntries>> {
-	const inserted = await general
-		.insertInto("ledger_entries")
-		.values({
-			nickname: input.nickname,
-			currency: "CHARISM",
-			delta: input.delta,
-			balance_after: balance,
-			reason: input.reason,
-			order_id: input.orderId,
-			actor: input.actor ?? null,
-			metadata: input.metadata ?? {},
-		})
-		.onConflict((oc) => oc.columns(["order_id", "reason"]).doNothing())
-		.returningAll()
-		.executeTakeFirst();
+	try {
+		return await general
+			.insertInto("ledger_entries")
+			.values({
+				nickname: input.nickname,
+				currency: "CHARISM",
+				delta: input.delta,
+				balance_after: balance,
+				reason: input.reason,
+				order_id: input.orderId,
+				actor: input.actor ?? null,
+				metadata: input.metadata ?? {},
+			})
+			.returningAll()
+			.executeTakeFirstOrThrow();
+	} catch (error) {
+		// The `(order_id, reason)` index is partial (`order_id IS NOT NULL`),
+		// so `ON CONFLICT` cannot target it. Read the winning row instead.
+		if (isUniqueViolation(error)) {
+			const existing = await findLedger(input.orderId, input.reason);
+			if (existing) return existing;
+		}
 
-	if (inserted) return inserted;
-
-	const existing = await findLedger(input.orderId, input.reason);
-	if (!existing) throw new Error("LEDGER_WRITE_FAILED");
-
-	return existing;
+		throw error;
+	}
 }
 
 /** Mirrors the last delivered CMI balance into the panel cache. */
@@ -177,12 +184,23 @@ export async function applyCharismAdjustment(input: CharismAdjustmentInput): Pro
 
 	if (adjustment.status === "applied") {
 		const entry = await findLedger(orderId, reason);
-		const balance = await readCmiBalance(nickname, false);
 
 		if (entry) {
+			const balance = await readCmiBalance(nickname, false);
 			await updateCache(nickname, balance);
 			return { balance, entry, duplicate: true };
 		}
+
+		// The money moved and the row was marked applied, but the audit row
+		// was not written. Write only the audit row, never the CMI change.
+		if (adjustment.after_balance !== null) {
+			const balance = Number(adjustment.after_balance);
+			const inserted = await insertLedger(input, balance);
+			await updateCache(nickname, balance);
+			return { balance, entry: inserted, duplicate: true };
+		}
+
+		throw new Error("CHARISM_ADJUSTMENT_STALE");
 	}
 
 	try {
@@ -261,8 +279,9 @@ export async function applyCharismAdjustment(input: CharismAdjustmentInput): Pro
 		}
 	}
 
-	const entry = await insertLedger(input, current);
-
+	// Mark the money movement before the audit write. If the ledger insert
+	// fails, a retry sees `applied` + `after_balance` and writes only the audit
+	// row instead of moving CMI twice.
 	await general
 		.updateTable("charism_adjustments")
 		.set({
@@ -277,12 +296,24 @@ export async function applyCharismAdjustment(input: CharismAdjustmentInput): Pro
 		.where("id", "=", String(adjustment.id))
 		.execute();
 
+	const entry = await insertLedger(input, current);
 	await updateCache(nickname, current);
 
 	return { balance: current, entry, duplicate: false };
 	} catch (error) {
 		if (!(error instanceof Error && error.message === "CHARISM_ADJUSTMENT_IN_PROGRESS")) {
-			await markFailed(String(adjustment.id), error).catch(() => {});
+			const row = await general
+				.selectFrom("charism_adjustments")
+				.select("status")
+				.where("id", "=", String(adjustment.id))
+				.executeTakeFirst()
+				.catch(() => undefined);
+
+			// Once the row is applied, the CMI movement is final; a missing
+			// audit/cache write is repaired on retry, not marked as a failure.
+			if (row?.status !== "applied") {
+				await markFailed(String(adjustment.id), error).catch(() => {});
+			}
 		}
 
 		throw error;
