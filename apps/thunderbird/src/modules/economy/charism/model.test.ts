@@ -23,7 +23,7 @@ describe("charism registry wiring", () => {
 		expect(charism.get("void")).toBeNull();
 	});
 
-	it("reads the ledger balance for Bisquite", async () => {
+	it("reads the CMI balance for Bisquite", async () => {
 		expect(await charism.balance("bisquite", "nobody")).toBe(0);
 	});
 
