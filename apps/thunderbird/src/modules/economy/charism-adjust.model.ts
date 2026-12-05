@@ -293,16 +293,16 @@ export function charismMoneyCommand(nickname: string, delta: number): string {
  * its pair on the next join; this cron covers admin adjustments and transient
  * panel/command failures without requiring a player action.
  */
-export async function processPendingCharismAdjustments(limit = 50): Promise<{ processed: number; failed: number }> {
-	const rows = await general
-		.selectFrom("charism_adjustments")
-		.selectAll()
-		.where("status", "in", ["pending", "failed"])
-		.where("attempts", "<", 10)
-		.orderBy("id", "asc")
-		.limit(limit)
-		.execute();
-
+async function processRows(
+	rows: Array<{
+		nickname: string;
+		delta: number;
+		reason: string;
+		order_id: string;
+		actor: string | null;
+		metadata: unknown;
+	}>,
+): Promise<{ processed: number; failed: number }> {
 	let processed = 0;
 	let failed = 0;
 
@@ -323,4 +323,38 @@ export async function processPendingCharismAdjustments(limit = 50): Promise<{ pr
 	}
 
 	return { processed, failed };
+}
+
+export async function processPendingCharismAdjustments(limit = 50): Promise<{ processed: number; failed: number }> {
+	const rows = await general
+		.selectFrom("charism_adjustments")
+		.selectAll()
+		.where("status", "in", ["pending", "failed"])
+		.where("attempts", "<", 10)
+		.orderBy("id", "asc")
+		.limit(limit)
+		.execute();
+
+	return processRows(rows);
+}
+
+/**
+ * Flushes this player's pending CHARISM adjustments on join. This is what
+ * delivers a referral or an admin grant to a player whose CMI row did not
+ * exist when the credit was requested.
+ */
+export async function processCharismAdjustmentsForNickname(
+	nickname: string,
+	limit = 50,
+): Promise<{ processed: number; failed: number }> {
+	const rows = await general
+		.selectFrom("charism_adjustments")
+		.selectAll()
+		.where("nickname", "=", nickname)
+		.where("status", "in", ["pending", "failed"])
+		.orderBy("id", "asc")
+		.limit(limit)
+		.execute();
+
+	return processRows(rows);
 }

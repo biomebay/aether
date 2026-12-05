@@ -3,6 +3,7 @@ import { SUBJECTS } from "#/shared/nats/subjects";
 import { logErrorMsg } from "#/shared/observability/log";
 import { general } from "#/shared/database/general-db";
 import { projectOnJoin } from "#/modules/economy/wallet.model";
+import { processCharismAdjustmentsForNickname } from "#/modules/economy/charism-adjust.model";
 import type { NatsConnection } from "@nats-io/nats-core";
 import { logger } from "@repo/shared/utils/logger";
 import { subscribeGeneralPlayerJoin, subscribeGeneralPlayerQuit } from "@projectfasberry/events"
@@ -77,8 +78,12 @@ async function handlePresence(payload: Presence, type: "join" | "quit") {
 		await recordActivity(payload, type);
 
 		// CMI/PlayerPoints create their rows on the first join; this is the
-		// first moment a delayed reward can be projected successfully.
-		if (type === "join") await projectOnJoin(nickname);
+		// first moment a delayed BELKOIN projection or CHARISM reward can
+		// reach the game.
+		if (type === "join") {
+			await projectOnJoin(nickname);
+			await processCharismAdjustmentsForNickname(nickname);
+		}
 
 		pushToReferral({ nickname });
 	} catch (e) {
