@@ -4,6 +4,7 @@ import { parsePrice } from "#/modules/store/lib/pricing";
 import { resolveStoreImageUrl } from "#/modules/store/lib/images"
 import type { CartItem } from "@repo/shared/types/entities/store"
 import { type Static, t } from "elysia";
+import { sql } from "kysely";
 
 export const editItemToBasketSchema = t.Object({
   key: t.UnionEnum(
@@ -78,6 +79,8 @@ export const cartItem = {
         eb.fn.countAll("store_items").as("count")
       ])
       .where("id", "=", id)
+      .where(sql<boolean>`"store_items"."sellable_for_fiat" = true`)
+      .where(sql<boolean>`"store_items"."gameplay_impact" in ('none', 'cosmetic')`)
       .groupBy([
         "store_items.id",
         "store_items.price",
@@ -140,6 +143,8 @@ export const cartItem = {
         "store_items.value",
         "store_items.command",
         "store_items.refund_cmd",
+        sql<string>`"store_items"."gameplay_impact"`.as("gameplayImpact"),
+        sql<boolean>`"store_items"."sellable_for_fiat"`.as("sellableForFiat"),
         "store_cart_items.recipient",
         "store_cart_items.price_snapshot"
       ])

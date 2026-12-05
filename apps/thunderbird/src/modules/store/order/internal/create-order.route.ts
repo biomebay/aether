@@ -15,6 +15,7 @@ import {
 } from "./delivery-dedup-db";
 import { getOrderEntries, getWallet } from "#/modules/economy/wallet.model";
 import { charism, CHARISM_SERVERS } from "#/modules/economy/charism";
+import { isSellableForFiat } from "#/modules/store/lib/compliance";
 import { t } from "elysia";
 import type { GameCurrency } from "@repo/shared/schemas/store/payment";
 import { withError } from "#/shared/schemas";
@@ -36,6 +37,8 @@ type CartLine = {
   recipient: string;
   command: string | null;
   refund_cmd: string | null;
+  gameplayImpact: string;
+  sellableForFiat: boolean;
 };
 
 export const createOrder = new Elysia()
@@ -84,6 +87,12 @@ export const createOrder = new Elysia()
 
     if (items.length === 0) {
       return status(400, wrapError("items-not-found"))
+    }
+
+    // Compliance is checked again at checkout: a cart can survive a catalog
+    // change, and an advantage item must never be charged for fiat.
+    if (items.some((item) => !isSellableForFiat(item))) {
+      return status(400, wrapError("ITEM_NOT_SELLABLE"));
     }
 
     if (items.some((item) => Number(item.price) !== Number(item.price_snapshot))) {

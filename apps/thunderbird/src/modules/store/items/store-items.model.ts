@@ -60,6 +60,8 @@ export const store = {
         "content"
       ])
       .where("id", "=", id)
+      .where(sql<boolean>`"store_items"."sellable_for_fiat" = true`)
+      .where(sql<boolean>`"store_items"."gameplay_impact" in ('none', 'cosmetic')`)
       .executeTakeFirst()
 
     if (!query) return null;
@@ -115,6 +117,12 @@ export const store = {
           .where(sql<boolean>`similarity(title, ${searchQuery}) > 0.2`)
       }
     }
+
+    // A paid catalog entry is visible only when it is explicitly sellable and
+    // does not affect gameplay. The default for legacy rows is `false`.
+    storeQuery = storeQuery
+      .where(sql<boolean>`"store_items"."sellable_for_fiat" = true`)
+      .where(sql<boolean>`"store_items"."gameplay_impact" in ('none', 'cosmetic')`)
 
     if (wallet !== 'ALL') {
       storeQuery = storeQuery.where('currency', "=", wallet)

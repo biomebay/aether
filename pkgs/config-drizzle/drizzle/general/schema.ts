@@ -379,6 +379,8 @@ export const storeItems = pgTable(
 		command: text(),
 		content: jsonb().notNull(),
 		description: text(),
+		gameplayImpact: text().notNull().default("none"),
+		sellableForFiat: boolean().notNull().default(false),
 	},
 	(table) => [index("items_title_trgm").using("gin", table.title.asc().nullsLast().op("gin_trgm_ops"))],
 );
