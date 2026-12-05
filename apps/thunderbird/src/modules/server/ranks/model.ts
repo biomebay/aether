@@ -179,7 +179,8 @@ export async function getRankProgress(nickname: string): Promise<RankProgressVie
 
 	const view = ranks.map((rank) => {
 		const threshold = seconds(rank.playtime_seconds);
-		const grantedAt = granted.get(rank.key)?.toISOString() ?? null;
+		const grantedValue = granted.get(rank.key);
+		const grantedAt = grantedValue ? new Date(grantedValue).toISOString() : null;
 
 		return {
 			key: rank.key,
