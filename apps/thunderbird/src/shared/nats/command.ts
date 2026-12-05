@@ -338,6 +338,32 @@ export async function resolveTargetServer(recipient?: string, fallback?: string)
     : ENABLED_COMMAND_SERVERS[0];
 }
 
+/**
+ * Presence lookup for callers that must distinguish "online on an enabled
+ * backend" from "offline". `resolveTargetServer` deliberately falls back to a
+ * backend for offline delivery; this helper does not. A status-service failure
+ * is thrown instead of being mistaken for offline, because a direct database
+ * write to an online player can be overwritten by CMI's cache.
+ */
+export async function getOnlineServer(recipient: string): Promise<string | null> {
+  let status;
+
+  try {
+    status = await serverStatusService.getPlayerStatusGlobal({
+      nickname: recipient,
+      panelUser: getEnv().PANEL_USER,
+      panelPassword: getEnv().PANEL_PASSWORD,
+    });
+  } catch (error) {
+    throw new Error(`PLAYER_STATUS_UNAVAILABLE:${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  const server = status?.currentServer?.toLowerCase();
+  if (!server) return null;
+
+  return (ENABLED_COMMAND_SERVERS as readonly string[]).includes(server) ? server : null;
+}
+
 export async function callServerCommand({ parent, value, meta }: CallServerCommand): Promise<{ result: "success" }> {  try {
     const nc = natsService.getInstance()
 

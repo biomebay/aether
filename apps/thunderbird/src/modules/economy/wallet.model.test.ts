@@ -4,6 +4,7 @@ import { installDatabaseMocks } from "./__tests__/mocks";
 installDatabaseMocks();
 
 const wallet = await import("./wallet.model");
+const charismAdjust = await import("./charism-adjust.model");
 const { general } = await import("#/shared/database/general-db");
 
 const options = { reason: "test" };
@@ -25,6 +26,16 @@ describe("plugin balance normalisation", () => {
 	it("rounds fractional plugin balances", () => {
 		expect(wallet.toNonNegativeWhole(2.4)).toBe(2);
 		expect(wallet.toNonNegativeWhole(2.6)).toBe(3);
+	});
+});
+
+describe("charism delivery command", () => {
+	it("builds a give command for a credit", () => {
+		expect(charismAdjust.charismMoneyCommand("Steve", 25)).toBe("money give Steve 25");
+	});
+
+	it("builds a take command for a debit", () => {
+		expect(charismAdjust.charismMoneyCommand("Steve", -25)).toBe("money take Steve 25");
 	});
 });
 

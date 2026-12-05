@@ -46,6 +46,18 @@ export const economyAdjust = new Elysia()
 				return status(400, wrapError("INSUFFICIENT_FUNDS"));
 			}
 
+			if (error instanceof Error && error.message === "CMI_PLAYER_NOT_FOUND") {
+				return status(400, wrapError("PLAYER_NOT_IN_GAME"));
+			}
+
+			if (error instanceof Error && error.message.startsWith("PLAYER_STATUS_UNAVAILABLE")) {
+				return status(503, wrapError("PLAYER_STATUS_UNAVAILABLE"));
+			}
+
+			if (error instanceof Error && error.message === "CHARISM_ADJUSTMENT_IN_PROGRESS") {
+				return status(409, wrapError("ADJUSTMENT_IN_PROGRESS"));
+			}
+
 			throw error;
 		}
 	}, {
@@ -57,8 +69,13 @@ export const economyAdjust = new Elysia()
 				balance: t.Number(),
 				duplicate: t.Boolean(),
 			})),
-			400: withError(t.Literal("INSUFFICIENT_FUNDS")),
+			400: withError(t.Union([
+				t.Literal("INSUFFICIENT_FUNDS"),
+				t.Literal("PLAYER_NOT_IN_GAME"),
+			])),
 			404: withError(t.Literal("PLAYER_NOT_FOUND")),
+			409: withError(t.Literal("ADJUSTMENT_IN_PROGRESS")),
+			503: withError(t.Literal("PLAYER_STATUS_UNAVAILABLE")),
 		},
 		afterResponse: ({ permission, nickname: initiator, body }) => {
 			void createAdminActivityLog({

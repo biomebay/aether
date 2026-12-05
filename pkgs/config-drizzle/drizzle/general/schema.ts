@@ -1004,6 +1004,34 @@ export const lotAllocations = pgTable(
 	],
 );
 
+export const charismAdjustments = pgTable(
+	"charism_adjustments",
+	{
+		id: bigserial({ mode: "bigint" }).primaryKey().notNull(),
+		nickname: text().notNull(),
+		delta: integer().notNull(),
+		reason: text().notNull(),
+		orderId: text("order_id").notNull(),
+		actor: text(),
+		metadata: jsonb().default({}).notNull(),
+		status: text().default("pending").notNull(),
+		attempts: integer().default(0).notNull(),
+		lastError: text("last_error"),
+		commandId: text("command_id").notNull(),
+		beforeBalance: integer("before_balance"),
+		afterBalance: integer("after_balance"),
+		createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+		appliedAt: timestamp("applied_at", { withTimezone: true, mode: "string" }),
+	},
+	(table) => [
+		unique("charism_adjustments_order_reason_uq", ["orderId", "reason"]),
+		index("charism_adjustments_pending_idx").using("btree", table.status.asc().nullsLast().op("text_ops"), table.createdAt.asc().nullsLast().op("timestamptz_ops")),
+		check("charism_adjustments_delta_check", sql`${table.delta} <> 0`),
+		check("charism_adjustments_status_check", sql`${table.status} IN ('pending', 'applied', 'failed')`),
+	],
+);
+
 export const teamApplications = pgTable(
 	"team_applications",
 	{

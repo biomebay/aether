@@ -89,6 +89,12 @@ export const createOrder = new Elysia()
       return status(400, wrapError("items-not-found"))
     }
 
+    // The paid catalog is BELKOIN-only. CHARISM is CMI-authoritative and is
+    // not debited from a platform wallet.
+    if (items.some((item) => item.currency === "CHARISM")) {
+      return status(400, wrapError("CHARISM_NOT_SELLABLE"));
+    }
+
     // Compliance is checked again at checkout: a cart can survive a catalog
     // change, and an advantage item must never be charged for fiat.
     if (items.some((item) => !isSellableForFiat(item))) {

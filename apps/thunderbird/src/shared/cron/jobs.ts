@@ -210,6 +210,25 @@ export const CRON_JOBS = [
     lockTtlMs: 4 * 60_000
   }),
   defineJob({
+    name: "process-charism-adjustments",
+    cron: "*/5 * * * *",
+    callback: async () => {
+      const { processPendingCharismAdjustments } = await import("#/modules/economy/charism-adjust.model");
+      const { processed, failed } = await processPendingCharismAdjustments();
+
+      if (processed > 0) {
+        cronLogger.info(`CHARISM: delivered ${processed} pending adjustments`);
+      }
+      if (failed > 0) {
+        cronLogger.warn(`CHARISM: ${failed} adjustments still pending`);
+      }
+    },
+    immediately: false,
+    schedule: true,
+    allowIsDev: true,
+    lockTtlMs: 4 * 60_000
+  }),
+  defineJob({
     name: "clean-old-history",
     cron: "0 30 4 * * *",
     callback: async () => {

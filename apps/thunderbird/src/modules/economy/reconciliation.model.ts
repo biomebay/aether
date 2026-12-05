@@ -97,9 +97,13 @@ async function pendingProjections(): Promise<Set<string>> {
  */
 export async function reconcileBalances({ limit = 5_000 } = {}): Promise<ReconciliationReport> {
 	const [wallets, plugin, pending, lotRows] = await Promise.all([
+		// Only BELKOIN is ledger-authoritative. CHARISM lives in CMI and its
+		// wallet row is a display cache, so comparing it here would report
+		// normal in-game earnings as a mismatch.
 		general
 			.selectFrom("wallets")
 			.select(["nickname", "currency", "balance"])
+			.where("currency", "=", "BELKOIN")
 			.orderBy("nickname", "asc")
 			.limit(limit)
 			.execute(),
@@ -179,6 +183,8 @@ export async function reconcileBalances({ limit = 5_000 } = {}): Promise<Reconci
 		if (walletKeys.has(key) || pluginBalance === 0) continue;
 
 		const [currency, nickname] = key.split(":");
+		if (currency !== "BELKOIN") continue;
+
 		pluginOnly.push({ nickname, currency, plugin: pluginBalance });
 	}
 

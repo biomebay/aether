@@ -14,11 +14,21 @@ const bodySchema = t.Object({
 export const economyRefund = new Elysia()
 	.use(validatePermission("economy.write"))
 	.post("/refund", async ({ body, nickname: actor, status }) => {
-		const refunded = await refundOrder({
-			orderId: body.orderId,
-			adminReason: body.reason,
-			actor,
-		});
+		let refunded;
+
+		try {
+			refunded = await refundOrder({
+				orderId: body.orderId,
+				adminReason: body.reason,
+				actor,
+			});
+		} catch (error) {
+			if (error instanceof Error && error.message === "CHARISM_REFUND_MANUAL") {
+				return status(400, wrapError("CHARISM_REFUND_MANUAL"));
+			}
+
+			throw error;
+		}
 
 		if (!refunded) return status(404, wrapError("ORDER_NOT_FOUND"));
 
@@ -35,6 +45,7 @@ export const economyRefund = new Elysia()
 					duplicate: t.Boolean(),
 				})),
 			})),
+			400: withError(t.Literal("CHARISM_REFUND_MANUAL")),
 			404: withError(t.Literal("ORDER_NOT_FOUND")),
 		},
 		afterResponse: ({ permission, nickname: initiator, body }) => {

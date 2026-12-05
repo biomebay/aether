@@ -7,8 +7,9 @@ import type { Kysely } from "kysely";
 import { createCharismRegistry, type CharismProvider } from "./contract";
 
 /**
- * Bisquite is the live server: charisma moves through the ledger and the
- * projection writes `cmi_users`.
+ * Bisquite is the live server. CMI is the source of truth for charisma; the
+ * wallet row is a panel cache and the ledger is an audit trail for
+ * API-originated changes.
  */
 const bisquiteProvider: CharismProvider = {
 	server: "bisquite",

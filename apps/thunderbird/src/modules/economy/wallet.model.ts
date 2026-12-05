@@ -8,6 +8,7 @@ import type { DB, JsonObject, LedgerEntries, WalletLots } from "@gen/db/general"
 import { sql, type Selectable, type Transaction } from "kysely";
 import { enqueueGrantJob, registerGrantHandler } from "./grant-jobs.model";
 import { isRefundReason, lotKindFor, planLotConsumption, type LotId } from "./lots";
+import { applyCharismAdjustment, getCharismBalance } from "./charism-adjust.model";
 
 export const CURRENCIES = ["BELKOIN", "CHARISM"] as const;
 export type Currency = typeof CURRENCIES[number];
@@ -79,6 +80,10 @@ async function pluginBalance(nickname: string, currency: Currency): Promise<numb
  * balance before the one-off migration runs.
  */
 export async function getBalance(nickname: string, currency: Currency): Promise<number> {
+	// CHARISM is CMI-authoritative. The wallet row is only a panel cache; a
+	// stale cache must never hide the in-game balance or a live job payout.
+	if (currency === "CHARISM") return getCharismBalance(nickname);
+
 	const wallet = await general
 		.selectFrom("wallets")
 		.select("balance")
@@ -457,6 +462,8 @@ export async function refundTopup({
  * overcovered wallet: that would mean lots exceed real money.
  */
 export async function repairWalletLots(nickname: string, currency: Currency): Promise<number | null> {
+	if (currency !== "BELKOIN") throw new Error("LOTS_ONLY_FOR_BELKOIN");
+
 	return economyTransaction().execute(async (trx) => {
 		const wallet = await trx
 			.selectFrom("wallets")
@@ -476,6 +483,8 @@ export async function repairWalletLots(nickname: string, currency: Currency): Pr
 }
 
 export async function getRefundable(nickname: string, currency: Currency): Promise<number> {
+	if (currency !== "BELKOIN") return 0;
+
 	const row = await general
 		.selectFrom("wallet_lots")
 		.select(sql<string>`coalesce(sum("remaining"), 0)`.as("amount"))
@@ -501,6 +510,13 @@ export async function getRefundable(nickname: string, currency: Currency): Promi
  */
 async function applyInTransaction(trx: EconomyTrx, input: ApplyInput): Promise<ApplyResult> {
 	const { nickname, currency, delta, reason, orderId = null, actor = null, metadata = {} } = input;
+
+	// CHARISM is delivered through CMI, not through a Postgres transaction.
+	// Refunds/partial refunds that need a CHARISM reversal are manual during
+	// the transition.
+	if (currency === "CHARISM") {
+		throw new Error("CHARISM_TRANSACTION_NOT_SUPPORTED");
+	}
 
 	if (delta === 0) {
 		throw new Error("ZERO_DELTA");
@@ -612,6 +628,19 @@ export function credit(
 	options: Omit<ApplyInput, "nickname" | "currency" | "delta">,
 	trx?: EconomyTrx,
 ): Promise<ApplyResult> {
+	if (currency === "CHARISM") {
+		if (trx) return Promise.reject(new Error("CHARISM_TRANSACTION_NOT_SUPPORTED"));
+
+		return applyCharismAdjustment({
+			nickname,
+			delta: Math.abs(amount),
+			reason: options.reason,
+			orderId: options.orderId ?? "",
+			actor: options.actor ?? null,
+			metadata: options.metadata,
+		});
+	}
+
 	const input: ApplyInput = { ...options, nickname, currency, delta: Math.abs(amount) };
 
 	return trx ? applyInTransaction(trx, input) : apply(input);
@@ -624,6 +653,19 @@ export function debit(
 	options: Omit<ApplyInput, "nickname" | "currency" | "delta">,
 	trx?: EconomyTrx,
 ): Promise<ApplyResult> {
+	if (currency === "CHARISM") {
+		if (trx) return Promise.reject(new Error("CHARISM_TRANSACTION_NOT_SUPPORTED"));
+
+		return applyCharismAdjustment({
+			nickname,
+			delta: -Math.abs(amount),
+			reason: options.reason,
+			orderId: options.orderId ?? "",
+			actor: options.actor ?? null,
+			metadata: options.metadata,
+		});
+	}
+
 	const input: ApplyInput = { ...options, nickname, currency, delta: -Math.abs(amount) };
 
 	return trx ? applyInTransaction(trx, input) : apply(input);
@@ -703,6 +745,10 @@ export async function refundPurchasesInTransaction(
 		if (!isCurrency(entry.currency)) continue;
 
 		const currency = entry.currency;
+
+		// No new CHARISM order can be created; a legacy CHARISM refund needs a
+		// manual CMI adjustment because it cannot join the Postgres transaction.
+		if (currency === "CHARISM") throw new Error("CHARISM_REFUND_MANUAL");
 		const alreadyRefunded = partialRefunds.get(currency) ?? 0;
 		const amount = Math.max(0, Math.abs(Number(entry.delta)) - alreadyRefunded);
 		if (amount === 0) continue;
@@ -869,7 +915,8 @@ export async function projectOnJoin(nickname: string): Promise<void> {
 	const bucket = Math.floor(Date.now() / (10 * 60_000));
 
 	for (const wallet of wallets) {
-		if (!isCurrency(wallet.currency)) continue;
+		// CHARISM is CMI-authoritative and is never projected from the ledger.
+		if (wallet.currency !== "BELKOIN") continue;
 
 		await enqueueGrantJob({
 			orderId: `projection:join:${nickname}:${wallet.currency}:${bucket}`,
@@ -879,11 +926,11 @@ export async function projectOnJoin(nickname: string): Promise<void> {
 	}
 }
 
-for (const currency of CURRENCIES) {
-	registerGrantHandler(currency, async (payload) => {
-		await syncProjection(String(payload.nickname), currency);
-	});
-}
+// Only BELKOIN uses the ledger projection. CHARISM is CMI-authoritative and
+// its API changes are delivered by `charism-adjust.model.ts`.
+registerGrantHandler("BELKOIN", async (payload) => {
+	await syncProjection(String(payload.nickname), "BELKOIN");
+});
 
 /**
  * One-off migration: copies the plugin balance into a wallet and records an
