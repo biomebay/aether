@@ -18,7 +18,6 @@ import { economy } from "./economy";
 import { legalPrivate } from "./legal";
 import { servers } from "./servers";
 import { metrics } from "./metrics";
-import { teamPrivate } from "./team";
 import { skinsPrivate } from "./skins";
 import { tasksPanel } from "./tasks";
 import { content } from "./content";
@@ -34,7 +33,6 @@ const infra = new Elysia()
     .use(options)
     .use(volume)
     .use(metrics)
-    .use(teamPrivate)
   );
 
 const entities = new Elysia()

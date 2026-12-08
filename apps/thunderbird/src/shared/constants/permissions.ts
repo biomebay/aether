@@ -62,8 +62,6 @@ export const PERMISSION_NAMES = [
   "tasks.delete",
   "tasks.read",
   "tasks.update",
-  "team.applications.read",
-  "team.applications.update",
   "volume.control",
 ] as const;
 
