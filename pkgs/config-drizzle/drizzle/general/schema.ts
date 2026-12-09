@@ -1100,6 +1100,7 @@ export const parentalConsents = pgTable(
 export const storeOffers = pgTable("store_offers", {
 	version: text().primaryKey(),
 	textHash: text("text_hash").notNull(),
+	textUrl: text("text_url"),
 	effectiveFrom: timestamp("effective_from", { withTimezone: true, mode: "string" }).notNull(),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
 });

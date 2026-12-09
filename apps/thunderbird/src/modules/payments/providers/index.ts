@@ -36,3 +36,20 @@ export async function listProviders() {
 			configured: true,
 		}));
 }
+
+/** Admin view: every known provider with its configured/enabled state. */
+export async function listAllProviders() {
+	const settings = await general
+		.selectFrom("payment_provider_settings")
+		.select(["provider", "enabled", "updated_at"])
+		.execute();
+	const byName = new Map(settings.map((row) => [row.provider, row]));
+
+	return Object.values(registry).map((provider) => ({
+		name: provider.name,
+		currencies: provider.currencies,
+		configured: provider.isConfigured(),
+		enabled: byName.get(provider.name)?.enabled ?? true,
+		updatedAt: byName.get(provider.name)?.updated_at ?? null,
+	}));
+}

@@ -28,7 +28,11 @@ export type OrderView = {
 	expiresAt: Date;
 	refundedBelkoin?: number;
 	refundStatus?: string;
+	chargebackStatus?: string;
 };
+
+export const CHARGEBACK_STATUSES = ["none", "pending", "won", "lost"] as const;
+export type ChargebackStatus = typeof CHARGEBACK_STATUSES[number];
 
 export class PaymentError extends Error {
 	constructor(public code: string) {
@@ -54,6 +58,7 @@ function view(row: OrderRow, extra?: Pick<OrderView, "refundedBelkoin">): OrderV
 		payUrl: row.pay_url,
 		expiresAt: row.expires_at,
 		refundStatus: row.refund_status,
+		chargebackStatus: row.chargeback_status,
 		...extra,
 	};
 }
@@ -157,6 +162,26 @@ export async function getOrder(orderId: string): Promise<OrderRow | null> {
 		.executeTakeFirst();
 
 	return row ?? null;
+}
+
+/** Manual chargeback state for provider events that arrive after settlement. */
+export async function getOrderView(orderId: string): Promise<OrderView | null> {
+	const row = await getOrder(orderId);
+	return row ? view(row) : null;
+}
+
+export async function setChargebackStatus(
+	orderId: string,
+	status: ChargebackStatus,
+): Promise<OrderView | null> {
+	const updated = await db
+		.updateTable("orders")
+		.set({ chargeback_status: status })
+		.where("order_id", "=", orderId)
+		.returningAll()
+		.executeTakeFirst();
+
+	return updated ? view(updated) : null;
 }
 
 export async function listOrders(nickname: string, limit = 50): Promise<OrderView[]> {
@@ -430,6 +455,7 @@ export async function listAllOrders({
 			paidAt: row.paid_at,
 			refundedAt: row.refunded_at,
 			refundStatus: row.refund_status,
+			chargebackStatus: row.chargeback_status,
 		})),
 		meta: {
 			hasNextPage,

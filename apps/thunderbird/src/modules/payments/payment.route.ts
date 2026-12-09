@@ -9,6 +9,7 @@ import {
 	PaymentError,
 	createPaymentInvoice,
 	getOrder,
+	getOrderView,
 	listOrders,
 	recordPaymentEvent,
 	refundPayment,
@@ -32,6 +33,7 @@ const orderSchema = t.Object({
 	expiresAt: t.String(),
 	refundedBelkoin: t.Optional(t.Number()),
 	refundStatus: t.Optional(t.String()),
+	chargebackStatus: t.Optional(t.String()),
 });
 
 /** `expiresAt` is a Date in the model, an ISO string on the wire. */
@@ -140,7 +142,11 @@ const publicPayments = new Elysia()
 
 		return {
 			data: offer
-				? { version: offer.version, effectiveFrom: new Date(offer.effective_from).toISOString() }
+				? {
+					version: offer.version,
+					effectiveFrom: new Date(offer.effective_from).toISOString(),
+					textUrl: offer.text_url,
+				}
 				: null,
 		};
 	}, {
@@ -148,6 +154,7 @@ const publicPayments = new Elysia()
 			200: withData(t.Nullable(t.Object({
 				version: t.String(),
 				effectiveFrom: t.String(),
+				textUrl: t.Nullable(t.String()),
 			}))),
 		},
 		detail: { summary: buildRouteSummary("Get the current store offer") },
@@ -233,6 +240,25 @@ const invoices = new Elysia()
 			200: withData(t.Array(orderSchema)),
 		},
 		detail: { summary: buildRouteSummary("List my payment orders") },
+	})
+	.get("/orders/:orderId", async ({ nickname, params, status }) => {
+		const row = await getOrder(params.orderId);
+
+		if (!row || row.nickname.toLowerCase() !== nickname.toLowerCase()) {
+			return status(404, wrapError("ORDER_NOT_FOUND"));
+		}
+
+		const order = await getOrderView(params.orderId);
+		if (!order) return status(404, wrapError("ORDER_NOT_FOUND"));
+
+		return { data: toOrderDto(order) };
+	}, {
+		params: t.Object({ orderId: t.String({ minLength: 1, maxLength: 64 }) }),
+		response: {
+			200: withData(orderSchema),
+			404: withError(t.Literal("ORDER_NOT_FOUND")),
+		},
+		detail: { summary: buildRouteSummary("Get one of my payment orders") },
 	});
 
 const refunds = new Elysia()

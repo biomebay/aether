@@ -157,6 +157,7 @@ export async function setPurchaseSettings(
 export async function publishOffer(input: {
 	version: string;
 	textHash: string;
+	textUrl?: string | null;
 	effectiveFrom: Date;
 }): Promise<void> {
 	await general
@@ -164,6 +165,7 @@ export async function publishOffer(input: {
 		.values({
 			version: input.version,
 			text_hash: input.textHash,
+			text_url: input.textUrl ?? null,
 			effective_from: input.effectiveFrom,
 		})
 		.onConflict((oc) => oc.column("version").doNothing())
@@ -182,11 +184,34 @@ export async function getActiveOffer(version: string) {
 export async function getCurrentOffer() {
 	return await general
 		.selectFrom("store_offers")
-		.select(["version", "effective_from"])
+		.select(["version", "effective_from", "text_url"])
 		.where("effective_from", "<=", new Date())
 		.orderBy("effective_from", "desc")
 		.limit(1)
 		.executeTakeFirst();
+}
+
+export async function listOffers() {
+	return await general
+		.selectFrom("store_offers")
+		.selectAll()
+		.orderBy("effective_from", "desc")
+		.execute();
+}
+
+export async function getAccountLegalDetails(nickname: string) {
+	const legal = await getAccountLegal(nickname);
+	if (!legal) return null;
+
+	const consents = await general
+		.selectFrom("parental_consents")
+		.selectAll()
+		.where("account_id", "=", legal.accountId)
+		.orderBy("confirmed_at", "desc")
+		.limit(20)
+		.execute();
+
+	return { legal, consents };
 }
 
 async function spentMinor(nickname: string, since: Date): Promise<number> {

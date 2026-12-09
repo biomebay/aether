@@ -46,6 +46,7 @@ const adminOrderSchema = t.Object({
 	paidAt: t.Nullable(t.String()),
 	refundedAt: t.Nullable(t.String()),
 	refundStatus: t.Optional(t.String()),
+	chargebackStatus: t.Optional(t.String()),
 });
 
 const iso = (value: unknown) => new Date(value as string | Date).toISOString();
