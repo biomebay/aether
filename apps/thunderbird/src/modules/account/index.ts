@@ -70,7 +70,7 @@ export const account = new Elysia()
           t.Literal("ACCOUNT_NOT_FOUND"),
         ])),
       },
-      detail: { summary: buildRouteSummary("Set account age band") },
+      detail: { summary: buildRouteSummary("Confirm the account is an adult") },
     })
     .delete("/", async ({ nickname, ip, status }) => {
       const result = await deleteAccount({ nickname, ip });

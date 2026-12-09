@@ -29,6 +29,7 @@ export type AccountLegalView = {
 
 export type InvoiceLegal = {
 	accountId: number;
+	ageBand: AgeBand;
 	offerVersion: string;
 	offerAcceptedAt: Date;
 	receiptContact: string;
@@ -69,8 +70,9 @@ export async function getAccountLegal(nickname: string): Promise<AccountLegalVie
 		accountId: account.id,
 		nickname: account.nickname,
 		ageBand: legal ? (legal.age_band as AgeBand) : null,
-		// Without a legal row the account is not allowed to purchase.
-		purchasesBlocked: legal ? Boolean(legal.purchases_blocked) : true,
+		// A missing legal row means "age not confirmed yet"; the invoice flow
+		// collects it once. An explicitly blocked account always has a row.
+		purchasesBlocked: legal ? Boolean(legal.purchases_blocked) : false,
 		dailyLimitMinor: legal?.daily_limit_minor == null ? null : Number(legal.daily_limit_minor),
 		monthlyLimitMinor: legal?.monthly_limit_minor == null ? null : Number(legal.monthly_limit_minor),
 		consentActive: Boolean(consent),
@@ -79,7 +81,8 @@ export async function getAccountLegal(nickname: string): Promise<AccountLegalVie
 }
 
 export async function setAgeBand(nickname: string, ageBand: string): Promise<AccountLegalView> {
-	if (!(AGE_BANDS as readonly string[]).includes(ageBand)) throw new LegalError("INVALID_AGE_BAND");
+	const allowed = AGE_BANDS as readonly string[];
+	if (!allowed.includes(ageBand)) throw new LegalError("INVALID_AGE_BAND");
 
 	const account = await findAccount(nickname);
 	if (!account) throw new LegalError("ACCOUNT_NOT_FOUND");
@@ -304,6 +307,7 @@ export async function authorizeInvoice(input: {
 
 	return {
 		accountId: account.id,
+		ageBand: legal.ageBand,
 		offerVersion: input.offerVersion,
 		offerAcceptedAt: acceptedAt,
 		receiptContact: input.receiptContact.trim(),
@@ -328,6 +332,7 @@ export async function recordOfferAcceptance(
 			offer_version: legal.offerVersion,
 			amount_minor: amountMinor,
 			currency,
+			age_band: legal.ageBand,
 			accepted_at: legal.offerAcceptedAt,
 			ip_hash: legal.ipHash,
 			user_agent_hash: legal.userAgentHash,

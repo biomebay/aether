@@ -1075,7 +1075,7 @@ export const accountLegal = pgTable(
 		updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
 	},
 	(table) => [
-		check("account_legal_age_band_check", sql`${table.ageBand} IN ('<14', '14-17', '18+')`),
+		check("account_legal_age_band_check", sql`${table.ageBand} IN ('<18', '18+')`),
 		check("account_legal_limits_check", sql`(${table.dailyLimitMinor} IS NULL OR ${table.dailyLimitMinor} >= 0) AND (${table.monthlyLimitMinor} IS NULL OR ${table.monthlyLimitMinor} >= 0)`),
 	],
 );
@@ -1114,6 +1114,7 @@ export const offerAcceptances = pgTable(
 		offerVersion: text("offer_version").notNull().references(() => storeOffers.version),
 		amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
 		currency: text().notNull(),
+		ageBand: text("age_band"),
 		acceptedAt: timestamp("accepted_at", { withTimezone: true, mode: "string" }).notNull(),
 		ipHash: text("ip_hash"),
 		userAgentHash: text("user_agent_hash"),

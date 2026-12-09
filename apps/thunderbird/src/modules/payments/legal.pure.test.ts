@@ -29,7 +29,7 @@ describe("checkPaymentEligibility", () => {
 	});
 
 	it("requires consent for a minor", () => {
-		expect(checkPaymentEligibility({ ...base, ageBand: "14-17" })).toEqual({
+		expect(checkPaymentEligibility({ ...base, ageBand: "<18" })).toEqual({
 			ok: false,
 			code: "PARENTAL_CONSENT_REQUIRED",
 		});
@@ -38,7 +38,7 @@ describe("checkPaymentEligibility", () => {
 	it("blocks a consented minor without configured limits", () => {
 		expect(checkPaymentEligibility({
 			...base,
-			ageBand: "14-17",
+			ageBand: "<18",
 			consentActive: true,
 		})).toEqual({ ok: false, code: "PURCHASE_LIMIT_EXCEEDED" });
 	});
@@ -46,7 +46,7 @@ describe("checkPaymentEligibility", () => {
 	it("enforces daily and monthly limits for a minor", () => {
 		const input = {
 			...base,
-			ageBand: "<14" as const,
+			ageBand: "<18" as const,
 			consentActive: true,
 			dailyLimitMinor: 50_000,
 			monthlyLimitMinor: 100_000,

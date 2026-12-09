@@ -1,4 +1,4 @@
-export const AGE_BANDS = ["<14", "14-17", "18+"] as const;
+export const AGE_BANDS = ["<18", "18+"] as const;
 export type AgeBand = typeof AGE_BANDS[number];
 
 export const RECEIPT_CONTACT_TYPES = ["email", "phone"] as const;
