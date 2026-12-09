@@ -10,10 +10,12 @@ import {
 	listOffers,
 	publishOffer,
 	revokeParentalConsent,
+	setAgeBand,
 	setParentalConsent,
 	setProviderEnabled,
 	setPurchaseSettings,
 } from "#/modules/payments/legal.model";
+import { AGE_BANDS } from "#/modules/payments/legal.pure";
 import { CHARGEBACK_STATUSES, setChargebackStatus } from "#/modules/payments/orders.model";
 import { listAllProviders } from "#/modules/payments/providers";
 
@@ -67,6 +69,26 @@ export const legalPrivate = new Elysia()
 				404: withError(t.Literal("ACCOUNT_NOT_FOUND")),
 			},
 			detail: { summary: buildRouteSummary("Get account legal details") },
+		})
+		.put("/:nickname/age-band", async ({ params, body, status }) => {
+			try {
+				await setAgeBand(params.nickname, body.ageBand);
+				return { data: "OK" };
+			} catch (error) {
+				if (error instanceof LegalError) return status(400, wrapError(error.code));
+				throw error;
+			}
+		}, {
+			params: t.Object({ nickname: t.String({ minLength: 1, maxLength: 32 }) }),
+			body: t.Object({ ageBand: t.UnionEnum(AGE_BANDS) }),
+			response: {
+				200: withData(t.Literal("OK")),
+				400: withError(t.Union([
+					t.Literal("ACCOUNT_NOT_FOUND"),
+					t.Literal("INVALID_AGE_BAND"),
+				])),
+			},
+			detail: { summary: buildRouteSummary("Set a player age band") },
 		})
 		.post("/:nickname/parental-consent", async ({ params, body, nickname: actor, status }) => {
 			try {
