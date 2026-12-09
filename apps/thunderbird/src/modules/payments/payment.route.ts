@@ -18,7 +18,9 @@ import {
 import { PROVIDER_NAMES } from "./types";
 import { getProvider, listProviders } from "./providers";
 import { getEnv } from "#/shared/env";
+import { belkoinFor } from "#/modules/economy/rates.model";
 import { authorizeInvoice, getCurrentOffer, getProviderEnabled, LegalError } from "./legal.model";
+import { fromMinor } from "./types";
 import { withData, withError } from "#/shared/schemas";
 import type { OrderView } from "./orders.model";
 
@@ -137,6 +139,34 @@ const fakeCheckout = new Elysia()
 	});
 
 const publicPayments = new Elysia()
+	.get("/quote", async ({ query, status }) => {
+		const priced = await belkoinFor(fromMinor(query.amountMinor, query.currency), query.currency);
+		if (!priced) return status(400, wrapError("RATE_NOT_FOUND"));
+
+		return {
+			data: {
+				amountMinor: query.amountMinor,
+				currency: query.currency,
+				belkoin: priced.amount,
+				rate: priced.conversion.rate,
+			},
+		};
+	}, {
+		query: t.Object({
+			amountMinor: t.Integer({ minimum: 1, maximum: 100_000_000_000 }),
+			currency: t.UnionEnum(["RUB"]),
+		}),
+		response: {
+			200: withData(t.Object({
+				amountMinor: t.Number(),
+				currency: t.String(),
+				belkoin: t.Number(),
+				rate: t.Number(),
+			})),
+			400: withError(t.Literal("RATE_NOT_FOUND")),
+		},
+		detail: { summary: buildRouteSummary("Quote a top-up amount") },
+	})
 	.get("/offers/current", async () => {
 		const offer = await getCurrentOffer();
 
