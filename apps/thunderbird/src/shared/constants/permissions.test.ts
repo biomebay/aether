@@ -35,6 +35,7 @@ mock.module("../database/general-db", () => ({
 
 const {
 	PERMISSION_NAMES,
+	PERMISSION_META,
 	analyzePermissions,
 	buildPermissionIndex,
 	buildPermissions,
@@ -48,6 +49,23 @@ beforeEach(() => {
 });
 
 describe("permissions", () => {
+	it("has explicit metadata for every permission", () => {
+		for (const [index, name] of PERMISSION_NAMES.entries()) {
+			expect(PERMISSION_META[name]).toMatchObject({
+				namespace: name.split(".")[0],
+				titleKey: `private.permissions.titles.${name}`,
+				order: index,
+			});
+		}
+	});
+
+	it("marks destructive and sensitive permissions", () => {
+		expect(PERMISSION_META["economy.write"].dangerous).toBe(true);
+		expect(PERMISSION_META["players.auth"].dangerous).toBe(true);
+		expect(PERMISSION_META["banners.delete"].dangerous).toBe(true);
+		expect(PERMISSION_META["options.read"].dangerous).toBe(false);
+	});
+
 	it("builds a normalized flat index", () => {
 		const sample: { id: number; name: string }[] = [
 			{ id: 1, name: "options.read" },

@@ -7,65 +7,8 @@ import { sleep } from "@repo/shared/utils";
  * rows are created in the `permissions` table on boot, so adding a permission
  * is a code change only.
  */
-export const PERMISSION_NAMES = [
-  "anticheat.read",
-  "anticheat.act",
-  "api.keys.control",
-  "api.keys.list",
-  "banners.create",
-  "content.publish",
-  "content.read",
-  "content.update",
-  "banners.delete",
-  "dictionaries.create",
-  "dictionaries.delete",
-  "dictionaries.read",
-  "dictionaries.update",
-  "economy.read",
-  "economy.write",
-  "events.create",
-  "events.delete",
-  "history.read",
-  "lands.create",
-  "lands.delete",
-  "lands.read",
-  "metrics.read",
-  "news.create",
-  "news.delete",
-  "news.update",
-  "options.read",
-  "options.update",
-  "permissions.read",
-  "players.auth",
-  "players.permission.update",
-  "players.read",
-  "players.restrict.create",
-  "players.restrict.delete",
-  "players.role.update",
-  "releases.read",
-  "resourcepack.publish",
-  "resourcepack.read",
-  "rules.read",
-  "rules.update",
-  "roles.read",
-  "roles.update",
-  "servers.read",
-  "servers.update",
-  "skins.moderate",
-  "store.item.create",
-  "store.item.delete",
-  "store.item.read",
-  "store.item.update",
-  "store.methods.read",
-  "store.methods.update",
-  "tasks.create",
-  "tasks.delete",
-  "tasks.read",
-  "tasks.update",
-  "volume.control",
-] as const;
-
-export type Permission = (typeof PERMISSION_NAMES)[number];
+import { PERMISSION_NAMES, type Permission } from "./permission-catalog"
+export { PERMISSION_META, PERMISSION_NAMES, type Permission, type PermissionMeta } from "./permission-catalog"
 
 type PermissionTree = { [key: string]: string | PermissionTree };
 

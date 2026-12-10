@@ -10,8 +10,8 @@ panel config page.
 - `lands.create` - create random or manual lands and list eligible players.
 - `lands.delete` - delete a land.
 
-The names are declared in `src/shared/constants/permissions.ts`; boot creates
-the rows. The production admin role has all three.
+The names are declared in `src/shared/constants/permission-catalog.ts`; boot
+creates the rows. The production admin role has all three.
 
 ## Routes
 

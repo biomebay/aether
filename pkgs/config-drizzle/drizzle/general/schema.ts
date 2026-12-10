@@ -444,24 +444,6 @@ export const permissions = pgTable(
 	(table) => [unique("permissions_name_key").on(table.name)],
 );
 
-export const paymentMethods = pgTable("payment_methods", {
-	id: integer()
-		.primaryKey()
-		.generatedAlwaysAsIdentity({
-			name: "payment_methods_id_seq",
-			startWith: 1,
-			increment: 1,
-			minValue: 1,
-			maxValue: 2147483647,
-			cache: 1,
-		}),
-	title: text().notNull(),
-	value: text().notNull(),
-	description: text(),
-	imageUrl: text().notNull(),
-	isAvailable: boolean().default(true).notNull(),
-});
-
 export const bannersViews = pgTable(
 	"banners_views",
 	{

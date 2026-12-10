@@ -1,8 +1,10 @@
 # Permissions
 
-Files: catalog in `src/shared/constants/permissions.ts`, guard in
-`src/lib/validators.ts`, cache in `src/shared/services/permission-cache.ts`,
-panel routes in `src/modules/private/{permissions,roles}`.
+Files: catalog in `src/shared/constants/permission-catalog.ts` (re-exported by
+`permissions.ts`), guard in `src/lib/validators.ts`, cache in
+`src/shared/services/permission-cache.ts`, panel routes in
+`src/modules/private/{permissions,roles}`, panel metadata in
+`src/modules/private/panel-manifest.ts`.
 
 ## Catalog
 
@@ -14,6 +16,19 @@ panel routes in `src/modules/private/{permissions,roles}`.
   route. `validatePermission` takes `Permission`, so a typo is a `tsc` error.
 - Rows that exist in the database but not in the catalog are logged at `debug`
   and stay available to the game servers through `getList()`.
+
+## Panel manifest
+
+- `src/modules/private/panel-manifest.ts` is the single source for the private
+  panel: sidebar groups, page tabs, action sections and page guards.
+- `groups[].links` drive the sidebar; `tabs` drive the tab controls; `sections`
+  map form sections to their owner path and `actionKey`.
+- `guards` is derived from the links and maps a page path to its any-of
+  permissions. Pages with their own `+guard.ts` use this map; `/private` and
+  pages that inherit the root guard are checked against `/private`.
+- Every permission in the manifest must exist in `PERMISSION_NAMES`; the
+  manifest test enforces this. Do not duplicate permission arrays in the atlas
+  guards or tabs.
 
 ## Guard
 

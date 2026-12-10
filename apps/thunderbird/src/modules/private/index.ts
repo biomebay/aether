@@ -25,6 +25,7 @@ import { resourcePack } from "./resourcepack";
 import { rules } from "./rules";
 import { faqPrivate } from "./faq";
 import { anticheat } from "./anticheat";
+import { panelManifestRoute } from "./panel-manifest.route";
 
 const infra = new Elysia()
   .group("", app => app
@@ -33,6 +34,7 @@ const infra = new Elysia()
     .use(options)
     .use(volume)
     .use(metrics)
+    .use(panelManifestRoute)
   );
 
 const entities = new Elysia()

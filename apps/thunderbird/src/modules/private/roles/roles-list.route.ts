@@ -3,10 +3,11 @@ import { general } from "#/shared/database/general-db";
 import { withData } from "#/shared/schemas";
 import { buildRouteSummary } from "#/lib/routes";
 import Elysia, { type Static, t } from "elysia";
+import { permissionNameSchema } from "#/shared/schemas/permissions";
 
 const rolePermissionSchema = t.Object({
 	id: t.Number(),
-	name: t.String(),
+	name: permissionNameSchema,
 });
 
 export const rolesRolePermissionListSchema = t.Object({

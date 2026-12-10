@@ -5,7 +5,8 @@ import { buildRouteSummary } from "#/lib/routes";
 import { grim } from "#/shared/database/grim-db";
 
 const flagSchema = t.Object({
-  id: t.Number(),
+  // `id` is bigserial; node-postgres returns int8 as a string.
+  id: t.Union([t.Number(), t.String()]),
   uuid: t.String(),
   nickname: t.String(),
   check_name: t.String(),

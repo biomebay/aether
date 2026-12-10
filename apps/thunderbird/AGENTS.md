@@ -22,7 +22,7 @@ Add `agent-docs/<module>.md` for a new module and list it below.
 | --- | --- | --- |
 | Auth, sessions, API keys | `src/modules/{auth,account,launcher}` | [auth.md](agent-docs/auth.md) |
 | Game auth | `src/modules/yggdrasil` | [yggdrasil.md](agent-docs/yggdrasil.md) |
-| Access control | `src/shared/constants/permissions.ts`, `src/lib/validators.ts` | [permissions.md](agent-docs/permissions.md) |
+| Access control | `src/shared/constants/permission-catalog.ts`, `src/lib/validators.ts`, `src/modules/private/panel-manifest.ts` | [permissions.md](agent-docs/permissions.md) |
 | Store and orders | `src/modules/{store,payments}` | - |
 | Economy | `src/modules/{economy,referrals}` | - |
 | Servers | `src/modules/{server,server-ip}` | [status.md](agent-docs/status.md) |
@@ -32,7 +32,7 @@ Add `agent-docs/<module>.md` for a new module and list it below.
 | Activity | `src/modules/server/activity` | - |
 | Lands | `src/modules/{server,private}/lands` | [lands.md](agent-docs/lands.md) |
 | Skins | `src/modules/server/skin`, `pkgs/core/src/modules/skins` | [skins.md](agent-docs/skins.md) |
-| Private panel | `src/modules/private/*` | [lands.md](agent-docs/lands.md) |
+| Private panel | `src/modules/private/*` | [permissions.md](agent-docs/permissions.md) (access and manifest) |
 
 ## Layout
 
