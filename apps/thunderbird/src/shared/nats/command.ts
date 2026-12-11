@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { natsService } from "#/shared/nats/client"
+import { ensureConsumers, natsService } from "#/shared/nats/client"
 import { NATS_CONSUMERS, ORDER_MAX_DELIVER } from "#/shared/nats/cons";
 import { nakDelayMs, shouldDeadLetter } from "./retry";
 import { general } from "#/shared/database/general-db";
@@ -203,17 +203,35 @@ async function runOrderConsumer(
 ): Promise<void> {
   const nc = natsService.getInstance()
   const orderCons = NATS_CONSUMERS["order"][0]
+
+  // The consumer outlives this process now, but it can still be missing after a
+  // manual delete or a stream recreation. Recreate it before the next bind.
+  await ensureConsumers()
+
   const consumer = await js.consumers.get(orderCons.stream_name, orderCons.name);
 
   const msgs = await consumer.consume({ max_messages: 20, expires: 5000 });
 
   void (async () => {
+    let missed = 0
+
     try {
       for await (const s of msgs.status()) {
-        // Heartbeats are advisory: a miss is logged, the consumer is not
-        // stopped, otherwise every command after it times out.
-        if (s.type === "heartbeats_missed") {
-          appLogger.warn(`${s.count} heartbeats missed on the order consumer`);
+        if (s.type !== "heartbeats_missed") {
+          missed = 0
+          continue
+        }
+
+        missed++
+        appLogger.warn(`${s.count} heartbeats missed on the order consumer`)
+
+        // A deleted consumer never recovers inside this loop: every info call
+        // returns 404 and the pipeline stays dead. Stop after two misses so the
+        // supervisor can recreate the consumer and bind again.
+        if (missed >= 2) {
+          appLogger.warn("Order consumer is not recovering; restarting it");
+          msgs.stop()
+          break
         }
       }
     } catch (err) {

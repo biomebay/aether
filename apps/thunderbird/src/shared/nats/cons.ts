@@ -1,9 +1,13 @@
 import { startOrderConsumer } from "#/shared/nats/command";
-import type { ConsumerUpdateConfig } from "@nats-io/jetstream";
+import type { ConsumerConfig, ConsumerUpdateConfig } from "@nats-io/jetstream";
 
 type ConsumerSpec = ConsumerUpdateConfig & {
   stream_name: string;
+  /** Durable name: without it the server deletes an idle consumer after ~5s. */
+  durable_name: string;
   name: string;
+  /** Only applies when the consumer is created; an existing one keeps its position. */
+  deliver_policy?: ConsumerConfig["deliver_policy"];
 };
 
 export const ORDER_MAX_DELIVER = 10;
@@ -14,6 +18,9 @@ export const NATS_CONSUMERS: Record<string, ConsumerSpec[]> = {
     {
       stream_name: "events",
       name: "a",
+      durable_name: "a",
+      // Do not replay commands published before this consumer was created.
+      deliver_policy: "new",
       max_deliver: ORDER_MAX_DELIVER,
       ack_wait: ORDER_ACK_WAIT_NS,
       max_ack_pending: 100,

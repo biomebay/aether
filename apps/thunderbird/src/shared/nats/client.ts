@@ -25,6 +25,35 @@ export type NatsSubscription = {
 
 let client: NatsConnection | null = null;
 
+/**
+ * Creates or updates every consumer declared in `NATS_CONSUMERS`. The order
+ * consumer is durable, so this also recreates it after a manual delete or a
+ * stream recreation instead of leaving the pipeline dead until the next boot.
+ */
+export async function ensureConsumers(): Promise<void> {
+  const jsm = await jetstreamManager(natsService.getInstance());
+
+  for (const spec of Object.entries(NATS_CONSUMERS).flatMap(([_, arr]) => arr)) {
+    const { name, stream_name, durable_name, deliver_policy, ...config } = spec;
+    const existing = await jsm.consumers.info(stream_name, name).catch(() => null);
+
+    if (existing) {
+      try {
+        // Durable name and deliver policy are immutable; keep them out of the update.
+        await jsm.consumers.update(stream_name, name, config);
+        natsService.logger.info(`Consumer "${name}" updated`);
+      } catch (e) {
+        // An older server may reject a mutable field. The consumer still
+        // works; the client-side retry/DLQ limits remain active.
+        natsService.logger.warn(`Consumer "${name}" update failed: ${isError(e) ? e.message : e}`);
+      }
+    } else {
+      await jsm.consumers.add(stream_name, { name, durable_name, deliver_policy, ...config });
+      natsService.logger.info(`Consumer "${name}" added`);
+    }
+  }
+}
+
 export const natsService = {
   logger: logger.child({ name: "nats" }),
   async _init(): Promise<void> {
@@ -88,25 +117,7 @@ export const natsService = {
       }
     }
 
-    for (const spec of Object.entries(NATS_CONSUMERS).flatMap(([_, arr]) => arr)) {
-      const { name, stream_name, ...config } = spec;
-
-      const existing = await jsm.consumers.info(stream_name, name).catch(() => null);
-
-      if (existing) {
-        try {
-          await jsm.consumers.update(stream_name, name, config);
-          this.logger.info(`Consumer "${name}" updated`);
-        } catch (e) {
-          // An older server may reject a mutable field. The consumer still
-          // works; the client-side retry/DLQ limits remain active.
-          this.logger.warn(`Consumer "${name}" update failed: ${isError(e) ? e.message : e}`);
-        }
-      } else {
-        await jsm.consumers.add(stream_name, { name, ...config });
-        this.logger.info(`Consumer "${name}" added`);
-      }
-    }
+    await ensureConsumers();
 
     for (const { name, cb } of NATS_CONSUMERS_CB) {
       try {
