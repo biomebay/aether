@@ -33,6 +33,7 @@ Add `agent-docs/<module>.md` for a new module and list it below.
 | Lands | `src/modules/{server,private}/lands` | [lands.md](agent-docs/lands.md) |
 | Skins | `src/modules/server/skin`, `pkgs/core/src/modules/skins` | [skins.md](agent-docs/skins.md) |
 | Private panel | `src/modules/private/*` | [permissions.md](agent-docs/permissions.md) (access and manifest) |
+| Client attestation | `src/modules/launcher`, `src/modules/account` (planned `device_keys`) | [device-attestation.md](agent-docs/device-attestation.md) |
 
 ## Layout
 
