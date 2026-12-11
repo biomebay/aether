@@ -14,8 +14,17 @@ type CommandType =
   | "sudo" // cmi sudo
   | "cmi" // cmi
   | "p" // player points
-  | "kick" // vanilla/console kick
-  | "ban" // libertybans
+  | "kick" // libertybans (proxy)
+  | "ban" // libertybans (proxy)
+  | "unban" // libertybans (proxy)
+  | "mute" // libertybans (proxy)
+  | "unmute" // libertybans (proxy)
+
+/**
+ * Velocity server id from `plugins/natsintegration/nats-config.yml`. Moderation
+ * commands target the proxy, not the backend the player happens to be on.
+ */
+export const PROXY_COMMAND_SERVER = "velocity-1"
 
 export type CommandMeta = {
   /** Stable id used by the game side for idempotency. */

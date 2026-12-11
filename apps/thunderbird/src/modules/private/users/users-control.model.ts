@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto"
 import { general } from "#/shared/database/general-db"
 import { revokeGameSession } from "#/shared/services/game-session"
 import { createError, withShared } from "#/helpers/error"
-import { callServerCommand } from "#/shared/nats/command"
+import { callServerCommand, PROXY_COMMAND_SERVER } from "#/shared/nats/command"
 import { clearPermissionCache } from "#/shared/services/permission-cache";
 import { invariant } from "#/utils";
 import { type Static, t } from "elysia";
@@ -73,13 +74,13 @@ type RestrictPayload = {
   reason?: string;
 };
 
-/** CMI console commands; `callServerCommand` adds the `cmi` parent. */
+/** LibertyBans arguments; `execCmd` passes the action as the command parent. */
 const RESTRICT_COMMANDS: Record<UserRestrictSchema["type"], (payload: RestrictPayload) => string> = {
-  ban: ({ nickname, time, reason }) => ["ban", nickname, time, reason].filter(Boolean).join(" "),
-  unban: ({ nickname }) => `unban ${nickname}`,
-  mute: ({ nickname, time, reason }) => ["mute", nickname, time, reason].filter(Boolean).join(" "),
-  unmute: ({ nickname }) => `unmute ${nickname}`,
-  kick: ({ nickname, reason }) => ["kick", nickname, reason].filter(Boolean).join(" "),
+  ban: ({ nickname, time, reason }) => [nickname, time, reason].filter(Boolean).join(" "),
+  unban: ({ nickname }) => nickname,
+  mute: ({ nickname, time, reason }) => [nickname, time, reason].filter(Boolean).join(" "),
+  unmute: ({ nickname }) => nickname,
+  kick: ({ nickname, reason }) => [nickname, reason].filter(Boolean).join(" "),
 }
 
 const RESTRICT_EVENTS: Record<UserRestrictSchema["type"], (t: Nicknames, a: unknown) => Promise<Payload>> = {
@@ -117,9 +118,9 @@ const CONTROL_EVENTS: Record<UserControlSchema["type"], (t: Nicknames) => Promis
 }
 
 /**
- * Runs the CMI command on the backend that hosts the player (or on `bisquite`
- * for offline players) through the NATS order stream. The previous RCON
- * implementation threw "not implemented" and every restrict action was a 500.
+ * Runs the LibertyBans command on the proxy through the NATS order stream.
+ * Backend CMI commands cannot kick globally (Velocity reconnects the player)
+ * and do not write the punishment tables the site reads.
  */
 async function execCmd({
   type, nicknames, args: rawArgs
@@ -135,9 +136,12 @@ async function execCmd({
   await Promise.all(
     nicknames.map(async (nickname) => {
       await callServerCommand({
-        parent: "cmi",
+        parent: type,
         value: build({ ...args, nickname } as RestrictPayload),
-        meta: { recipient: nickname, fallbackServer: "bisquite" },
+        meta: {
+          server: PROXY_COMMAND_SERVER,
+          commandId: randomUUID(),
+        },
       })
     })
   )

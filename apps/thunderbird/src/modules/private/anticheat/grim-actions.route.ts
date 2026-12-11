@@ -3,7 +3,7 @@ import { validatePermission } from "#/lib/validators";
 import { withData } from "#/shared/schemas";
 import { buildRouteSummary } from "#/lib/routes";
 import { randomUUID } from "node:crypto";
-import { callServerCommand } from "#/shared/nats/command";
+import { callServerCommand, PROXY_COMMAND_SERVER } from "#/shared/nats/command";
 import { createAdminActivityLog } from "../private.model";
 
 const actionBody = t.Object({
@@ -19,24 +19,24 @@ export const grimActions = new Elysia()
     "/action",
     async ({ body }) => {
       const reason = body.reason?.trim() || "anticheat";
-      const meta = {
-        recipient: body.target,
-        fallbackServer: body.server?.toLowerCase(),
-        // Wait for the backend reply, so a rejected command is not reported as success.
-        commandId: randomUUID(),
-      };
+      // Wait for the proxy/backend reply, so a rejected command is not reported as success.
+      const commandId = randomUUID();
 
       if (body.action === "exempt") {
         await callServerCommand({
           parent: "lp",
           value: `user ${body.target} permission set grim.exempt true`,
-          meta,
+          meta: {
+            recipient: body.target,
+            fallbackServer: body.server?.toLowerCase(),
+            commandId,
+          },
         });
       } else {
         await callServerCommand({
           parent: body.action,
           value: `${body.target} ${reason}`,
-          meta,
+          meta: { server: PROXY_COMMAND_SERVER, commandId },
         });
       }
 
