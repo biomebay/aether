@@ -262,6 +262,10 @@ const reconnectRoute = new Elysia()
     // Sliding window: an active player is never kicked out by the pass expiring.
     await redisService.getInstance().expire(key, RECONNECT_TTL_S);
     await grantGameSession(record.nickname);
+    // The pass only exists after a launcher ticket, so this is still the same
+    // launcher client with the pack already in its assets. Re-mark it launcher
+    // to clear a stale session marker on the backend.
+    publishAuthMode(record.nickname, "launcher");
 
     return {
       data: {
@@ -296,9 +300,14 @@ const sessionCheckRoute = new Elysia()
 
     if (!(await hasGameSession(body.nickname))) return status(403, wrapError("NO_SESSION"));
 
+    // A live reconnect pass means the same client passed the gate through the
+    // launcher moments ago; it already has the assets and must not receive the
+    // compat pack just because this login used the session door.
+    const pass = await redisService.getInstance().get(passKey(body.nickname));
+
     // Re-mark on every session join: the backend marker lives in memory and is
     // lost on a restart, while the 24h session keeps working.
-    publishAuthMode(body.nickname, "session");
+    publishAuthMode(body.nickname, pass ? "launcher" : "session");
 
     return { data: { nickname: body.nickname } };
   }, {
