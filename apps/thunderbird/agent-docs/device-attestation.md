@@ -63,9 +63,9 @@ server-side checks remain the anti-cheat layer.
 
 ## Launcher
 
-- New Windows keychain module: `keyring` entry service `fun.fasberry.launcher`,
-  user `device:<deviceId>`; secret is the Ed25519 seed. Linux/macOS backends are
-  not implemented or tested now.
+- Windows keychain: the `keyring` entry lives under service `janus`, account
+  `device-key`; the secret is the Ed25519 seed. Only the Windows backend is
+  implemented.
 - New `deviceId` (UUID) stored with non-secret launcher settings.
 - Signer: `TcpListener` on `127.0.0.1:0`, started before the game process,
   stopped when it exits. A random token is passed to the game environment
@@ -86,7 +86,8 @@ New table `device_keys`: `id`, `account_id`, `device_id`, `public_key`,
 Endpoints:
 
 - `POST /launcher/devices/enroll` (launcher session): body `deviceId`,
-  `publicKey`, `name`, `os`, `launcherVersion`. First device active.
+  `publicKey`, `name`, `os`, `launcherVersion`. Only the first device of a
+  brand-new account is active.
 - `GET /launcher/devices` (launcher session): status of the current account's
   devices.
 - `POST /launcher/session/ticket`: add `deviceId`, `timestamp`, `nonce`,
@@ -95,9 +96,6 @@ Endpoints:
   `server`.
 - Panel: list devices, approve pending, revoke; permission
   `account.devices.manage` or an existing account permission.
-
-Removed: `POST /launcher/session/check`, `POST /launcher/session/limbo`,
-`join:pass`, `join:launcher`, compat mode publishing, the 24h game session.
 
 ## Velocity gate
 
@@ -117,42 +115,30 @@ Removed: `POST /launcher/session/check`, `POST /launcher/session/limbo`,
   routes forced hosts.
 - Mode `attestation=enforce` is the default for new installs; the gate also
   refuses a ticket whose device was revoked between issue and use.
-- Limbo is the last fallback. Remove `auth-server` and the password path;
-  keep `try = ["Lobby", "Bisquite", "Limbo"]`, the `Lobby` server and its
-  forced host. The gate routes unavailable targets to the fallback chain
-  instead of rejecting them.
+- Limbo is the last fallback: keep `try = ["Lobby", "Bisquite", "Limbo"]`, the
+  `Lobby` server and its forced host. A version mismatch is routed through
+  `lobby-server` and `fallback-server`.
 - The `prod-app-lobby` container is currently absent while the compose service
   and data directory exist. That is a deployment issue to fix separately, not a
   reason to delete Lobby from the topology.
-- Remove `allow-session`, `allow-reconnect`; keep `lobby-server=Lobby` for the
-  version-check fallback.
 
 ## Client mod
 
-- `biomebay-client` handles the login query through Fabric API
+- `biomebay-client` answers the login query through Fabric API
   `ClientLoginNetworking.registerGlobalReceiver(Identifier,
-  LoginQueryRequestHandler)`; the handler signature in Fabric API 0.92.1 for
-  1.20.1 is
-  `receive(MinecraftClient, PacketSender, PacketByteBuf, Consumer<PacketByteBuf>) -> CompletableFuture<PacketByteBuf>`.
-  The mod has no compile dependency today, so use the same reflection/stub
-  approach as `FabricEvents` and add the needed stubs.
+  LoginQueryRequestHandler)`. In 1.20.4 the handler signature is
+  `receive(MinecraftClient, ClientLoginNetworkHandler, PacketByteBuf, Consumer<PacketByteBuf>) -> CompletableFuture<PacketByteBuf>`;
+  the build compiles against stubs, the runtime comes from the launcher bundle.
+- The mod declares `fabric-api` in `fabric.mod.json`; the launcher base bundle
+  ships 0.92.12 for 1.20.1 and 0.97.3 for 1.20.4.
 - The handler calls the launcher signer from `BIOMEBAY_ATTEST_URL` with the
   token and returns the signature. It never stores the key.
 - The title-screen Play button asks the launcher ticket endpoint for a fresh
   host and connects there instead of `play.fasberry.fun`.
 - Builds must support 1.20.1 and 1.20.4 runtimes used by the launcher. Verify
   the Fabric API version and the intermediary names per version.
-- No new Gradle; keep `build.sh` and stubs. If the login query cannot be done
-  without a Fabric API compile dependency, decide between a stub/reflection
-  implementation and adding Fabric API to the launcher's base bundle (the
-  launcher already ships `fabric-api-0.92.1`).
-
-## Removals (done)
-
-- `CompatPackBridge`, `compat-pack.yml`, `general.player.compat`,
-  `publishAuthMode`, `join:launcher`, the pack prompt path.
-- Session door, auth limbo password, 24h game session, reconnect pass.
-- `paper/limbo-auth`; Limbo becomes a plain fallback world. Lobby stays the hub.
+- No Gradle: `build.sh` and the compile-time stubs stay, the runtime dependency
+  is provided by the launcher base bundle.
 
 ## Phases
 
