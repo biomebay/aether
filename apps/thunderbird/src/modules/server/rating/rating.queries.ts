@@ -102,7 +102,7 @@ export const wikiRatingQuery = (db: Kysely<GeneralDB>) =>
 	db
 		.selectFrom(
 			db
-				.selectFrom("wiki_revisions")
+				.selectFrom("wiki_page_revisions")
 				.select("author as nickname")
 				.select((eb) => eb.fn.countAll<number>().as("revisions"))
 				.where("author", "is not", null)
