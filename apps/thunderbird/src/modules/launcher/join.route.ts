@@ -12,26 +12,6 @@ import { buildRouteSummary } from "#/lib/routes";
 import { withData, withError } from "#/shared/schemas";
 import { DateTime } from "#/helpers/typebox";
 import { allowRequest } from "#/shared/services/rate-limit";
-import { grantGameSession, hasGameSession } from "#/shared/services/game-session";
-import { isBannedNickname } from "#/shared/database/roles";
-import { SUBJECTS } from "@repo/shared/constants/subjects";
-import { natsService } from "#/shared/nats/client";
-
-/**
- * Tells the backends how the player got in: a launcher ticket, or a long-lived
- * launcher marker, means the assets are already installed and the server must
- * not send its resource pack again.
- */
-function publishAuthMode(nickname: string, mode: "launcher" | "session"): void {
-  try {
-    natsService.getInstance().publish(
-      SUBJECTS.PLAYER.COMPAT,
-      JSON.stringify({ nickname, mode }),
-    );
-  } catch {
-    // A failed marker only costs one extra or missing pack; never block the join.
-  }
-}
 
 /**
  * Join gate: the launcher asks for a one-shot ticket right before the game
@@ -40,10 +20,6 @@ function publishAuthMode(nickname: string, mode: "launcher" | "session"): void {
  * no handshake parsing or client mod is needed.
  */
 const TICKET_TTL_S = 180;
-/** After a successful verify the nickname may reconnect without a new ticket. */
-const RECONNECT_TTL_S = 1800;
-/** Dummy bcrypt hash keeps the timing equal for unknown nicknames. */
-const DUMMY_HASH = "$2b$10$1Pk3Hp5dHx0B45pPvSlDyu9FNpFN2U84l8LYcdkcVr/oZRtRg/05K";
 /** RFC 4648 base32, lowercase, no padding: 32 random bytes -> 52 chars. */
 const TICKET_PATTERN = /^[a-z2-7]{52}$/;
 const SERVER_ID_PATTERN = /^[a-z0-9_-]{1,32}$/;
@@ -60,18 +36,6 @@ type TicketPayload = {
 };
 
 const ticketKey = (ticket: string) => `join:ticket:${ticket}`;
-const passKey = (nickname: string) => `join:pass:${nickname.toLowerCase()}`;
-/** Long-lived provenance: this account joined through the project launcher. */
-const LAUNCHER_TTL_S = 30 * 24 * 60 * 60;
-const launcherKey = (nickname: string) => `join:launcher:${nickname.toLowerCase()}`;
-
-async function markLauncher(nickname: string): Promise<void> {
-  await redisService.getInstance().set(launcherKey(nickname), "1", "EX", LAUNCHER_TTL_S);
-}
-
-async function isLauncher(nickname: string): Promise<boolean> {
-  return Boolean(await redisService.getInstance().get(launcherKey(nickname)));
-}
 
 /** GET + DEL in one round trip so a ticket cannot be used twice. */
 const CONSUME_SCRIPT = `
@@ -300,16 +264,6 @@ const verifyRoute = new Elysia()
       return status(403, wrapError("SERVER_UNAVAILABLE"));
     }
 
-    // The player is in the game now. Keep a short-lived pass so that a
-    // disconnect (title screen, network blip) does not need a fresh launcher
-    // launch: the client reconnects with the same or the plain host.
-    await redisService
-      .getInstance()
-      .set(passKey(record.nickname), JSON.stringify(record), "EX", RECONNECT_TTL_S);
-    await grantGameSession(record.nickname);
-    await markLauncher(record.nickname);
-    publishAuthMode(record.nickname, "launcher");
-
     return {
       data: {
         nickname: record.nickname,
@@ -340,165 +294,6 @@ const verifyRoute = new Elysia()
     },
   });
 
-/**
- * Reconnect without a fresh ticket: a player who already passed the gate keeps a
- * short-lived pass bound to the nickname (and the backend, when one was picked).
- * The client often reconnects to the plain `play.fasberry.fun` after quitting to
- * the title screen or after a network blip, and demanding a new launcher launch
- * for that is hostile.
- */
-const reconnectRoute = new Elysia()
-  .post("/launcher/session/reconnect", async ({ body, headers, status }) => {
-    if (!gateSecret()) return status(503, wrapError("GATE_DISABLED"));
-
-    if (!secretMatches(headers[GATE_HEADER])) return status(403, wrapError("FORBIDDEN"));
-
-    const key = passKey(body.nickname);
-    const raw = await redisService.getInstance().get(key);
-
-    if (!raw) return status(404, wrapError("TICKET_NOT_FOUND"));
-
-    let record: TicketPayload | null = null;
-
-    try {
-      record = JSON.parse(raw) as TicketPayload;
-    } catch {
-      return status(404, wrapError("TICKET_NOT_FOUND"));
-    }
-
-    if (record.nickname.toLowerCase() !== body.nickname.toLowerCase()) {
-      return status(403, wrapError("TICKET_NICKNAME_MISMATCH"));
-    }
-
-    if (record.server && body.server && record.server !== body.server) {
-      return status(403, wrapError("TICKET_SERVER_MISMATCH"));
-    }
-
-    if (await serverUnavailable(record.server)) {
-      return status(403, wrapError("SERVER_UNAVAILABLE"));
-    }
-
-    // Sliding window: an active player is never kicked out by the pass expiring.
-    await redisService.getInstance().expire(key, RECONNECT_TTL_S);
-    await grantGameSession(record.nickname);
-    // The pass only exists after a launcher ticket, so this is still the same
-    // launcher client with the pack already in its assets. Refresh the marker
-    // and clear a stale session marker on the backend.
-    await markLauncher(record.nickname);
-    publishAuthMode(record.nickname, "launcher");
-
-    return {
-      data: {
-        nickname: record.nickname
-      }
-    };
-  }, {
-    body: t.Object({
-      nickname: t.String({ minLength: 1, maxLength: 32 }),
-      server: t.Optional(t.String({ maxLength: 32 })),
-    }),
-    response: {
-      200: withData(t.Object({ nickname: t.String() })),
-      403: withError(t.String()),
-      404: withError(t.String()),
-      503: withError(t.String()),
-    },
-    detail: {
-      summary: buildRouteSummary("Verify a reconnect pass for the proxy gate"),
-    },
-  });
-
-/**
- * `POST /launcher/session/check` answers whether the nickname has a live 24h
- * session. 200 means "let the player in"; 403 means "send them to the auth
- * limbo". The gate treats any non-2xx as a denial.
- */
-const sessionCheckRoute = new Elysia()
-  .post("/launcher/session/check", async ({ body, headers, status }) => {
-    if (!gateSecret()) return status(503, wrapError("GATE_DISABLED"));
-    if (!secretMatches(headers[GATE_HEADER])) return status(403, wrapError("FORBIDDEN"));
-
-    if (!(await hasGameSession(body.nickname))) return status(403, wrapError("NO_SESSION"));
-
-    // A launcher account already has the assets; the reconnect pass covers
-    // older accounts that were marked before the long-lived marker existed.
-    const launcher = await isLauncher(body.nickname);
-    const pass = launcher ? null : await redisService.getInstance().get(passKey(body.nickname));
-
-    // Re-mark on every session join: the backend marker lives in memory and is
-    // lost on a restart, while the 24h session keeps working.
-    publishAuthMode(body.nickname, launcher || pass ? "launcher" : "session");
-
-    return { data: { nickname: body.nickname } };
-  }, {
-    body: t.Object({
-      nickname: t.String({ minLength: 1, maxLength: 32 }),
-    }),
-    response: {
-      200: withData(t.Object({ nickname: t.String() })),
-      403: withError(t.String()),
-      503: withError(t.String()),
-    },
-    detail: {
-      summary: buildRouteSummary("Check the 24h game session for the proxy gate"),
-    },
-  });
-
-/**
- * `POST /launcher/session/limbo` is called by the auth limbo plugin after the
- * player typed the password in game. It verifies the same bcrypt hash as the
- * web login and grants the 24h session.
- */
-const limboAuthRoute = new Elysia()
-  .use(ipPlugin())
-  .post("/launcher/session/limbo", async ({ body, headers, ip, status }) => {
-    if (!gateSecret()) return status(503, wrapError("GATE_DISABLED"));
-    if (!secretMatches(headers[GATE_HEADER])) return status(403, wrapError("FORBIDDEN"));
-
-    // The API only sees the limbo server's IP, so the limiter is per account.
-    if (!(await allowRequest("limbo:account", body.nickname.toLowerCase(), 10, 15 * 60))) {
-      return status(429, wrapError("TOO_MANY_REQUESTS"));
-    }
-
-    const account = await auth.getAccount(body.nickname);
-
-    if (!account) {
-      await Bun.password.verify(body.password, DUMMY_HASH).catch(() => false);
-      return status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
-    }
-
-    if (await isBannedNickname(account.nickname)) {
-      return status(403, wrapError("RESTRICT_BY_BAN"));
-    }
-
-    const valid = await Bun.password.verify(body.password, account.hash).catch(() => false);
-    if (!valid) return status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
-
-    await grantGameSession(account.nickname);
-    const launcher = await isLauncher(account.nickname);
-    publishAuthMode(account.nickname, launcher ? "launcher" : "session");
-
-    return { data: { nickname: account.nickname } };
-  }, {
-    body: t.Object({
-      nickname: t.String({ minLength: 1, maxLength: 32 }),
-      password: t.String({ minLength: 1, maxLength: 72 }),
-    }),
-    response: {
-      200: withData(t.Object({ nickname: t.String() })),
-      400: withError(t.UnionEnum(["PASSWORD_OR_LOGIN_INCORRECT"])),
-      403: withError(t.String()),
-      429: withError(t.UnionEnum(["TOO_MANY_REQUESTS"])),
-      503: withError(t.String()),
-    },
-    detail: {
-      summary: buildRouteSummary("Authenticate a player from the auth limbo"),
-    },
-  });
-
 export const joinGate = new Elysia()
   .use(ticketRoute)
-  .use(verifyRoute)
-  .use(reconnectRoute)
-  .use(sessionCheckRoute)
-  .use(limboAuthRoute);
+  .use(verifyRoute);
