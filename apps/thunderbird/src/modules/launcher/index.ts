@@ -9,10 +9,11 @@ import { joinGate } from "./join.route";
  * published build becomes downloadable without touching the app or the database.
  * The stale `launcher-windows` / `launcher-macos` rows in `ip_list` are unused.
  */
-const PLATFORMS = ["windows-x86_64", "darwin-aarch64"] as const;
+/** The public launcher is Windows-only; macOS artifacts are not published. */
+const PLATFORMS = ["windows-x86_64"] as const;
 
 const artifactSchema = t.Object({
-  platform: t.UnionEnum(["windows-x86_64", "darwin-aarch64"]),
+  platform: t.UnionEnum(["windows-x86_64"]),
   url: t.Nullable(t.String()),
 });
 

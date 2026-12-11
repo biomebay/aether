@@ -1,6 +1,7 @@
 # Device attestation
 
-Status: design (phase 0). Windows first; macOS has no code yet.
+Status: implemented and enforced (phase 4). The public launcher is
+Windows-only; macOS builds are not published.
 
 ## Goal
 
@@ -15,8 +16,9 @@ server-side checks remain the anti-cheat layer.
 - One Ed25519 keypair per launcher installation.
 - The private key never leaves the launcher and is stored in the Windows
   Credential Manager through the `keyring` crate. The mod never receives it.
-- The launcher enrolls the public key as a device of the account. The first
-  device of an account is active immediately; later devices stay `pending`
+- The launcher enrolls the public key as a device of the account. Only the very
+  first device of an account is active immediately (no rows in `device_keys`);
+  every later device, including one enrolled after a revocation, stays `pending`
   until approved in the panel.
 - A ticket request is signed by the launcher with the device key. The API only
   issues tickets for an active, account-owned device.
@@ -32,8 +34,9 @@ server-side checks remain the anti-cheat layer.
 1. Launcher first run: generate keypair, store the private key in Credential
    Manager, call `POST /launcher/devices/enroll` with the account's launcher
    session.
-2. API: device `active` when the account has no active device, otherwise
-   `pending`. Pending devices cannot request tickets.
+2. API: device `active` only when the account has no device rows at all,
+   otherwise `pending`. Pending devices cannot request tickets, and a revoked
+   account never re-opens the automatic door.
 3. Launcher Play: sign `ticket-request|<account>|<deviceId>|<unix-ms>|<nonce>`
    and call `POST /launcher/session/ticket` with `deviceId`, timestamp, nonce
    and signature. The API verifies the device is active and the signature is
@@ -43,13 +46,17 @@ server-side checks remain the anti-cheat layer.
 5. Gate `PreLoginEvent`: parse the virtual host, call
    `POST /launcher/session/verify`; receive `nickname`, `server`, `deviceId`,
    `publicKey`. Cast `InboundConnection` to `LoginPhaseConnection` and send a
-   login plugin message on `biomebay:attest` with a random 32-byte nonce.
+   login plugin message on `biomebay:attest` with a random 32-byte nonce. The
+   handler does not wait for the answer: Velocity queues login plugin messages
+   sent before the pre-login event finishes and flushes them afterwards, so a
+   blocking wait would only time out.
 6. Mod receives the login query, reads the per-launch signer endpoint and token
    from the environment, calls the launcher, gets the Ed25519 signature over
    `biomebay-attest-v1|<nonce>|<nickname>|<server>|<deviceId>`, and returns it.
-7. Gate verifies the signature with the ticket public key. On success the normal
-   Velocity login continues. On timeout, missing response, wrong device or bad
-   signature the login is denied before authentication finishes.
+7. Velocity holds the login until the login plugin response is read; the gate
+   stores the verdict in the ticket handoff and `LoginEvent` denies the player
+   when attestation failed (or never happened). A client that never answers is
+   disconnected by Velocity's `read-timeout` (30 s by default).
 8. The launcher stops the signer when the game process exits. The title-screen
    Play button asks the launcher for a fresh ticket through the same local
    endpoint, then connects to the returned ticket host.
@@ -94,18 +101,22 @@ Removed: `POST /launcher/session/check`, `POST /launcher/session/limbo`,
 
 ## Velocity gate
 
-- Keep the current ticket verification but move it to `PreLoginEvent`; it runs
-  before authentication and has the `InboundConnection`.
-- `InboundConnection` is cast to `LoginPhaseConnection`; use
+- The ticket is verified in `PreLoginEvent`; it runs before authentication and
+  has the `InboundConnection`.
+- `InboundConnection` is cast to `LoginPhaseConnection`; the challenge uses
   `sendLoginPluginMessage(MinecraftChannelIdentifier.from("biomebay:attest"),
   nonce, consumer)`.
-- The event handler must be async and must not block Velocity's netty loop. Use
-  a future/latch completed by the consumer, with a short timeout (for example
-  2 seconds).
+- The handler must not block: Velocity queues messages sent before the
+  pre-login event completes (`LoginInboundConnection.loginEventFired`), so the
+  answer can only arrive after the handler returns. The consumer writes the
+  verdict into the per-ticket handoff.
 - Ed25519 verification uses `java.security` (`EdDSA`/`Ed25519`) with the public
   key from the verify response. No new dependency.
-- `LoginEvent` keeps only the version gate and forced-host routing. It no
-  longer verifies the ticket separately.
+- `LoginEvent` reuses the verified ticket (or verifies it once when the handoff
+  is missing), enforces the attestation verdict, runs the version gate and
+  routes forced hosts.
+- Mode `attestation=enforce` is the default for new installs; the gate also
+  refuses a ticket whose device was revoked between issue and use.
 - Limbo is the last fallback. Remove `auth-server` and the password path;
   keep `try = ["Lobby", "Bisquite", "Limbo"]`, the `Lobby` server and its
   forced host. The gate routes unavailable targets to the fallback chain
@@ -136,7 +147,7 @@ Removed: `POST /launcher/session/check`, `POST /launcher/session/limbo`,
   implementation and adding Fabric API to the launcher's base bundle (the
   launcher already ships `fabric-api-0.92.1`).
 
-## Removals
+## Removals (done)
 
 - `CompatPackBridge`, `compat-pack.yml`, `general.player.compat`,
   `publishAuthMode`, `join:launcher`, the pack prompt path.
@@ -152,8 +163,24 @@ Removed: `POST /launcher/session/check`, `POST /launcher/session/limbo`,
 2. Launcher signer + mod login query relay + ticket endpoint for Play; test on
    the Windows host.
 3. Gate `PreLoginEvent` challenge in log-only mode; collect failures.
-4. Enforce; remove session/compat; Limbo fallback and Lobby stay; end-to-end tests.
-5. Native Windows build on `n0` and publish only after phase 4 passes.
+4. Done: enforced, session/compat removed, Limbo fallback and Lobby kept.
+5. Done: public builds are Windows-only (`n0` is no longer the build host; CI
+   runs on `windows-latest`).
+
+## Deployment env
+
+Host-only, not in the repo:
+
+- `/opt/main/env/prod/thunderbird.env`: `GATE_SECRET` (must match the proxy
+  plugin) and `ATTESTATION_REQUIRED=true` (refuse tickets without a device).
+  Without the flag the API still issues device-less tickets, and the gate then
+  rejects them under `attestation=enforce`.
+- `/opt/main/data/proxy/plugins/biomebay-gate/biomebay-gate.properties`
+  (mode 600): `attestation=enforce`; `gate-secret` is the same value when the
+  proxy has no `GATE_SECRET` in its environment (`environment:` in the proxy
+  compose has no env file today).
+- A missing `GATE_SECRET` on the API side disables
+  `/launcher/session/verify` (503), so the gate rejects every ticket.
 
 ## Limits
 
@@ -161,4 +188,7 @@ Removed: `POST /launcher/session/check`, `POST /launcher/session/limbo`,
   read the credential or the signer token if it can inspect processes.
 - A modified client launched by the official launcher can ask the signer for a
   signature. Attestation proves launcher provenance, not client integrity.
-- Key loss, reinstall and revocation need a re-enroll/approve flow.
+- Key loss: the launcher re-enrolls with a new device id when the stored key no
+  longer matches the API; the replacement stays `pending` until approved.
+- Revocation invalidates new tickets immediately and in-flight tickets at verify
+  time; the launcher's device UI links to the panel for approval.

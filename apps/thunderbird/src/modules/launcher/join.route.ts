@@ -264,6 +264,21 @@ const verifyRoute = new Elysia()
       return status(403, wrapError("SERVER_UNAVAILABLE"));
     }
 
+    // Revoking a device must also invalidate tickets that were issued but not
+    // used yet, otherwise a revoked device keeps working for the ticket TTL.
+    if (record.deviceId) {
+      const device = await general
+        .selectFrom("device_keys")
+        .select("status")
+        .where("device_id", "=", record.deviceId)
+        .where("public_key", "=", record.publicKey ?? "")
+        .executeTakeFirst();
+
+      if (!device || device.status !== "active") {
+        return status(403, wrapError("DEVICE_INACTIVE"));
+      }
+    }
+
     return {
       data: {
         nickname: record.nickname,

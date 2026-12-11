@@ -148,35 +148,48 @@ export async function enrollDevice(input: EnrollDeviceInput): Promise<DeviceResu
     return { ok: true, device: toDto(updated) }
   }
 
-  const active = await general
-    .selectFrom("device_keys")
-    .select(({ fn }) => fn.countAll<string>().as("count"))
-    .where("account_id", "=", accountId)
-    .where("status", "=", "active")
-    .executeTakeFirst()
-
-  const firstDevice = Number(active?.count ?? 0) === 0
   const now = new Date()
 
-  const inserted = await general
-    .insertInto("device_keys")
-    .values({
-      account_id: accountId,
-      device_id: input.deviceId,
-      public_key: input.publicKey,
-      algorithm: "ed25519",
-      name: input.name,
-      platform: input.platform ?? "windows",
-      os_version: input.osVersion ?? null,
-      launcher_version: input.launcherVersion ?? null,
-      status: firstDevice ? "active" : "pending",
-      last_seen_at: now,
-      last_ip: input.ip,
-      approved_at: firstDevice ? now : null,
-      approved_by: firstDevice ? accountId : null,
-    })
-    .returningAll()
-    .executeTakeFirstOrThrow()
+  // Only the very first device of an account is approved automatically. A
+  // revoked device must not re-open that door, so the check counts every row,
+  // not just the active ones. The account row is locked so two enrollments
+  // racing on a fresh account cannot both become active.
+  const inserted = await general.transaction().execute(async (trx) => {
+    await trx
+      .selectFrom("accounts")
+      .select("id")
+      .where("id", "=", accountId)
+      .forUpdate()
+      .executeTakeFirst()
+
+    const devices = await trx
+      .selectFrom("device_keys")
+      .select(({ fn }) => fn.countAll<string>().as("count"))
+      .where("account_id", "=", accountId)
+      .executeTakeFirst()
+
+    const firstDevice = Number(devices?.count ?? 0) === 0
+
+    return trx
+      .insertInto("device_keys")
+      .values({
+        account_id: accountId,
+        device_id: input.deviceId,
+        public_key: input.publicKey,
+        algorithm: "ed25519",
+        name: input.name,
+        platform: input.platform ?? "windows",
+        os_version: input.osVersion ?? null,
+        launcher_version: input.launcherVersion ?? null,
+        status: firstDevice ? "active" : "pending",
+        last_seen_at: now,
+        last_ip: input.ip,
+        approved_at: firstDevice ? now : null,
+        approved_by: firstDevice ? accountId : null,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow()
+  })
 
   return { ok: true, device: toDto(inserted) }
 }
