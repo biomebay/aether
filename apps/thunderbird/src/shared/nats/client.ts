@@ -34,12 +34,20 @@ export async function ensureConsumers(): Promise<void> {
   const jsm = await jetstreamManager(natsService.getInstance());
 
   for (const spec of Object.entries(NATS_CONSUMERS).flatMap(([_, arr]) => arr)) {
-    const { name, stream_name, durable_name, deliver_policy, ...config } = spec;
-    const existing = await jsm.consumers.info(stream_name, name).catch(() => null);
+    const { name, stream_name, durable_name, deliver_policy, ack_policy, ...config } = spec;
+    let existing = await jsm.consumers.info(stream_name, name).catch(() => null);
+
+    // The ack policy is immutable. Recreate the consumer when it was made with
+    // the old "none" policy, otherwise acks, retries and the DLQ stay inactive.
+    if (existing && ack_policy && existing.config.ack_policy !== ack_policy) {
+      await jsm.consumers.delete(stream_name, name);
+      natsService.logger.warn(`Consumer "${name}" recreated for ack_policy ${ack_policy}`);
+      existing = null;
+    }
 
     if (existing) {
       try {
-        // Durable name and deliver policy are immutable; keep them out of the update.
+        // Durable name, deliver and ack policies are immutable; keep them out of the update.
         await jsm.consumers.update(stream_name, name, config);
         natsService.logger.info(`Consumer "${name}" updated`);
       } catch (e) {
@@ -48,7 +56,9 @@ export async function ensureConsumers(): Promise<void> {
         natsService.logger.warn(`Consumer "${name}" update failed: ${isError(e) ? e.message : e}`);
       }
     } else {
-      await jsm.consumers.add(stream_name, { name, durable_name, deliver_policy, ...config });
+      await jsm.consumers.add(stream_name, {
+        name, durable_name, deliver_policy, ack_policy, ...config,
+      });
       natsService.logger.info(`Consumer "${name}" added`);
     }
   }
