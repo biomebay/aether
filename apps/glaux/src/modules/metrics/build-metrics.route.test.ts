@@ -170,10 +170,10 @@ describe("GET /metrics/build", () => {
 	})
 
 	it("passes app and branch filters to the query", async () => {
-		await get("?app=wiki&branch=dev")
+		await get("?app=sibyl&branch=dev")
 
 		expect(state.metrics.filters).toEqual([
-			["app", "wiki"],
+			["app", "sibyl"],
 			["branch", "dev"],
 		])
 	})

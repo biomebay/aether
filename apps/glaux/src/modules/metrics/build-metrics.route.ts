@@ -32,7 +32,7 @@ const metricsSchema = t.Object({
 })
 
 const buildMetricsSchema = t.Object({
-  app: t.Union([t.Literal("minotaur"), t.Literal("wiki"), t.Literal("taurus")]),
+  app: t.Union([t.Literal("minotaur"), t.Literal("sibyl"), t.Literal("taurus")]),
   stage: t.String({ minLength: 1 }),
   branch: t.String({ minLength: 1 }),
   commitSha: t.String({ minLength: 7 }),
