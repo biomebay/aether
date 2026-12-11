@@ -18,8 +18,9 @@ import { SUBJECTS } from "@repo/shared/constants/subjects";
 import { natsService } from "#/shared/nats/client";
 
 /**
- * Tells the backends how the player got in: a launcher ticket means the assets
- * are already installed and the server must not send its resource pack again.
+ * Tells the backends how the player got in: a launcher ticket, or a long-lived
+ * launcher marker, means the assets are already installed and the server must
+ * not send its resource pack again.
  */
 function publishAuthMode(nickname: string, mode: "launcher" | "session"): void {
   try {
@@ -57,6 +58,17 @@ type TicketPayload = {
 
 const ticketKey = (ticket: string) => `join:ticket:${ticket}`;
 const passKey = (nickname: string) => `join:pass:${nickname.toLowerCase()}`;
+/** Long-lived provenance: this account joined through the project launcher. */
+const LAUNCHER_TTL_S = 30 * 24 * 60 * 60;
+const launcherKey = (nickname: string) => `join:launcher:${nickname.toLowerCase()}`;
+
+async function markLauncher(nickname: string): Promise<void> {
+  await redisService.getInstance().set(launcherKey(nickname), "1", "EX", LAUNCHER_TTL_S);
+}
+
+async function isLauncher(nickname: string): Promise<boolean> {
+  return Boolean(await redisService.getInstance().get(launcherKey(nickname)));
+}
 
 /** GET + DEL in one round trip so a ticket cannot be used twice. */
 const CONSUME_SCRIPT = `
@@ -201,6 +213,7 @@ const verifyRoute = new Elysia()
       .getInstance()
       .set(passKey(record.nickname), JSON.stringify(record), "EX", RECONNECT_TTL_S);
     await grantGameSession(record.nickname);
+    await markLauncher(record.nickname);
     publishAuthMode(record.nickname, "launcher");
 
     return { data: { nickname: record.nickname } };
@@ -263,8 +276,9 @@ const reconnectRoute = new Elysia()
     await redisService.getInstance().expire(key, RECONNECT_TTL_S);
     await grantGameSession(record.nickname);
     // The pass only exists after a launcher ticket, so this is still the same
-    // launcher client with the pack already in its assets. Re-mark it launcher
-    // to clear a stale session marker on the backend.
+    // launcher client with the pack already in its assets. Refresh the marker
+    // and clear a stale session marker on the backend.
+    await markLauncher(record.nickname);
     publishAuthMode(record.nickname, "launcher");
 
     return {
@@ -300,14 +314,14 @@ const sessionCheckRoute = new Elysia()
 
     if (!(await hasGameSession(body.nickname))) return status(403, wrapError("NO_SESSION"));
 
-    // A live reconnect pass means the same client passed the gate through the
-    // launcher moments ago; it already has the assets and must not receive the
-    // compat pack just because this login used the session door.
-    const pass = await redisService.getInstance().get(passKey(body.nickname));
+    // A launcher account already has the assets; the reconnect pass covers
+    // older accounts that were marked before the long-lived marker existed.
+    const launcher = await isLauncher(body.nickname);
+    const pass = launcher ? null : await redisService.getInstance().get(passKey(body.nickname));
 
     // Re-mark on every session join: the backend marker lives in memory and is
     // lost on a restart, while the 24h session keeps working.
-    publishAuthMode(body.nickname, pass ? "launcher" : "session");
+    publishAuthMode(body.nickname, launcher || pass ? "launcher" : "session");
 
     return { data: { nickname: body.nickname } };
   }, {
@@ -355,7 +369,8 @@ const limboAuthRoute = new Elysia()
     if (!valid) return status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
 
     await grantGameSession(account.nickname);
-    publishAuthMode(account.nickname, "session");
+    const launcher = await isLauncher(account.nickname);
+    publishAuthMode(account.nickname, launcher ? "launcher" : "session");
 
     return { data: { nickname: account.nickname } };
   }, {
