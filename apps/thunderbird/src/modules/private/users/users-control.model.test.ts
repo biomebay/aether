@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 type Command = { parent: string; value: string; meta?: unknown };
 
 const commands: Command[] = [];
+let failNicknames = new Set<string>();
 
 mock.module("#/shared/nats/command", () => ({
 	PROXY_COMMAND_SERVER: "velocity-1",
 	callServerCommand: async (command: Command) => {
 		commands.push(command);
+		if (failNicknames.has(command.value.split(" ")[0])) throw new Error("proxy rejected");
 		return { result: "success" };
 	},
 }));
@@ -19,6 +21,7 @@ const { restrictUser } = await import("./users-control.model");
 
 beforeEach(() => {
 	commands.length = 0;
+	failNicknames = new Set();
 });
 
 describe("restrictUser", () => {
@@ -58,5 +61,13 @@ describe("restrictUser", () => {
 
 		expect(commands.map((command) => command.parent)).toEqual(["mute", "mute"]);
 		expect(commands.map((command) => command.value)).toEqual(["Steve 1h", "Alex 1h"]);
+	});
+
+	it("returns only applied nicknames when one command fails", async () => {
+		failNicknames = new Set(["Alex"]);
+
+		const result = await restrictUser({ type: "kick", nicknames: ["Steve", "Alex"], args: {} });
+
+		expect(result).toEqual({ ok: false, type: "kick", payload: ["Steve"], failed: ["Alex"] });
 	});
 });

@@ -19,6 +19,8 @@ const userRestrictTypeSchemaT = t.UnionEnum(["ban", "unban", "unmute", "mute", "
 const userPermissionTypeSchema = t.UnionEnum(["change_role", "reset"]);
 
 const nicknamesSchema = t.Array(t.String())
+/** One request is capped; the panel splits a large selection into these batches. */
+const restrictNicknamesSchema = t.Array(t.String(), { maxItems: 16 })
 
 export const controlPayloadSchema = t.Object({
   ok: t.Boolean(),
@@ -27,12 +29,15 @@ export const controlPayloadSchema = t.Object({
     userRestrictTypeSchemaT,
     userPermissionTypeSchema,
   ]),
-  payload: nicknamesSchema
+  /** Nicknames the proxy accepted. */
+  payload: nicknamesSchema,
+  /** Nicknames the proxy rejected; absent when the whole batch succeeded. */
+  failed: t.Optional(nicknamesSchema),
 })
 
 export const userRestrictSchema = t.Object({
   type: userRestrictTypeSchemaT,
-  nicknames: nicknamesSchema
+  nicknames: restrictNicknamesSchema
 })
 export const userControlSchemaT = t.Object({
   type: userControlTypeSchemaT,
@@ -83,33 +88,44 @@ const RESTRICT_COMMANDS: Record<UserRestrictSchema["type"], (payload: RestrictPa
   kick: ({ nickname, reason }) => [nickname, reason].filter(Boolean).join(" "),
 }
 
+type ExecResult = {
+  applied: string[]
+  failed: string[]
+}
+
+function buildPayload(type: UserRestrictSchema["type"], result: ExecResult): Payload {
+  return {
+    ok: result.failed.length === 0,
+    type,
+    payload: result.applied,
+    ...(result.failed.length > 0 ? { failed: result.failed } : {}),
+  }
+}
+
 const RESTRICT_EVENTS: Record<UserRestrictSchema["type"], (t: Nicknames, a: unknown) => Promise<Payload>> = {
   ban: async (nicknames, args) => {
     const type = "ban"
-    await execCmd({ type, nicknames, args: { ...args as Omit<BanCmdArgs, "type">, type } })
+    const result = await execCmd({ type, nicknames, args: { ...args as Omit<BanCmdArgs, "type">, type } })
     // The 24h game session must not outlive the ban.
-    await Promise.all(nicknames.map((nickname) => revokeGameSession(nickname).catch(() => undefined)))
-    return { ok: true, type, payload: nicknames }
+    await Promise.all(result.applied.map((nickname) => revokeGameSession(nickname).catch(() => undefined)))
+    return buildPayload(type, result)
   },
   unban: async (nicknames) => {
     const type = "unban"
-    await execCmd({ type, nicknames })
-    return { ok: true, type, payload: nicknames }
+    return buildPayload(type, await execCmd({ type, nicknames }))
   },
   mute: async (nicknames, args) => {
     const type = "mute"
-    await execCmd({ type, nicknames, args: { ...args as Omit<MuteCmdArgs, "type">, type } })
-    return { ok: true, type, payload: nicknames }
+    const result = await execCmd({ type, nicknames, args: { ...args as Omit<MuteCmdArgs, "type">, type } })
+    return buildPayload(type, result)
   },
   unmute: async (nicknames) => {
     const type = "unmute"
-    await execCmd({ type, nicknames })
-    return { ok: true, type, payload: nicknames }
+    return buildPayload(type, await execCmd({ type, nicknames }))
   },
   kick: async (nicknames, args) => {
     const type = "kick"
-    await execCmd({ type, nicknames, args: args as KickCmdArgs });
-    return { ok: true, type, payload: nicknames }
+    return buildPayload(type, await execCmd({ type, nicknames, args: args as KickCmdArgs }))
   },
 }
 
@@ -124,7 +140,7 @@ const CONTROL_EVENTS: Record<UserControlSchema["type"], (t: Nicknames) => Promis
  */
 async function execCmd({
   type, nicknames, args: rawArgs
-}: ExecCmdArgs & { nicknames: UserControlSchema["nicknames"] }): Promise<string[]> {
+}: ExecCmdArgs & { nicknames: UserControlSchema["nicknames"] }): Promise<ExecResult> {
   const build = RESTRICT_COMMANDS[type]
   invariant(build, "Restrict command is not defined")
 
@@ -133,7 +149,7 @@ async function execCmd({
       .filter(([, value]) => value !== undefined && value !== null && value !== "")
   )
 
-  await Promise.all(
+  const settled = await Promise.allSettled(
     nicknames.map(async (nickname) => {
       await callServerCommand({
         parent: type,
@@ -143,10 +159,19 @@ async function execCmd({
           commandId: randomUUID(),
         },
       })
+      return nickname
     })
   )
 
-  return nicknames
+  const applied: string[] = []
+  const failed: string[] = []
+
+  settled.forEach((item, index) => {
+    if (item.status === "fulfilled") applied.push(item.value)
+    else failed.push(nicknames[index])
+  })
+
+  return { applied, failed }
 }
 
 type Nicknames = Static<typeof nicknamesSchema>
