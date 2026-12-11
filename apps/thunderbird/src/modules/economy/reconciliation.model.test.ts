@@ -1,10 +1,13 @@
-import { describe, expect, it } from "bun:test";
-import { installDatabaseMocks, installNatsMock, type PublishedMessage } from "./__tests__/mocks";
+import { beforeEach, describe, expect, it } from "bun:test";
+import { installNatsMock, published } from "#/shared/nats/test-mock";
+import { installDatabaseMocks } from "./__tests__/mocks";
 
 installDatabaseMocks();
+installNatsMock();
 
-const published: PublishedMessage[] = [];
-installNatsMock(published);
+beforeEach(() => {
+	published.length = 0;
+});
 
 const reconciliation = await import("./reconciliation.model");
 const { SUBJECTS } = await import("#/shared/nats/subjects");

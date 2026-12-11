@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import Elysia from "elysia";
 import { clientIp } from "@repo/shared/utils";
 import { dummyDb } from "../economy/__tests__/mocks";
+import { installNatsMock } from "#/shared/nats/test-mock";
 import { createFakeGeneral, MemoryRedis } from "./__tests__/fakes";
 
 /**
@@ -58,13 +59,7 @@ mock.module("#/shared/redis/lock", () => ({
 }));
 mock.module("#/utils/config/log-utils", () => ({ logErrorMsg: () => {} }));
 
-mock.module("#/shared/nats/client", () => {
-	const connection = {
-		publish: () => {},
-		subscribe: () => ({ unsubscribe: () => {} }),
-	};
-	return { natsService: { getInstance: () => connection } };
-});
+installNatsMock();
 
 mock.module("#/shared/services/urls", () => ({
 	urlsService: {

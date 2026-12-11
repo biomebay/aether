@@ -1,4 +1,6 @@
 import { describe, expect, it, mock } from "bun:test";
+import { installNatsMock } from "#/shared/nats/test-mock";
+import { SUBJECTS as REAL_SUBJECTS } from "@repo/shared/constants/subjects";
 
 mock.module("#/shared/env", () => ({
 	getEnv: () => ({ VOLUME_URL: "https://volume.test" }),
@@ -8,12 +10,14 @@ mock.module("#/shared/minio/client", () => ({
 	S3: { getClient: () => ({}) },
 }));
 mock.module("#/shared/database/general-db", () => ({ general: {} }));
-mock.module("#/shared/nats/client", () => ({ natsService: { getOptionalInstance: () => null } }));
+installNatsMock();
 mock.module("#/helpers/volume", () => ({
 	getStaticUrl: (path: string) => `https://volume.test/static/${path}`,
 }));
+// Keep the real subjects: the mock is process-wide and the economy tests read
+// SUBJECTS.INTERNAL.HEALTH through the same module.
 mock.module("@repo/shared/constants/subjects", () => ({
-	SUBJECTS: { RESOURCEPACK: { UPDATED: "general.resourcepack.updated" } },
+	SUBJECTS: { ...REAL_SUBJECTS, RESOURCEPACK: { UPDATED: "general.resourcepack.updated" } },
 }));
 
 const { packWarnings, readPackMeta } = await import("./resourcepack.model");

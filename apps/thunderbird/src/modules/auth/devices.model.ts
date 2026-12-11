@@ -113,48 +113,12 @@ export async function enrollDevice(input: EnrollDeviceInput): Promise<DeviceResu
     return { ok: false, error: "PUBLIC_KEY_INVALID" }
   }
 
-  const existing = await general
-    .selectFrom("device_keys")
-    .selectAll()
-    .where("account_id", "=", accountId)
-    .where("device_id", "=", input.deviceId)
-    .executeTakeFirst()
-
-  if (existing) {
-    if (existing.status === "revoked") {
-      return { ok: false, error: "DEVICE_REVOKED" }
-    }
-
-    // A new key means a reinstall: the launcher must use a new device id, so a
-    // silent key swap through a stolen launcher session is not possible.
-    if (existing.public_key !== input.publicKey) {
-      return { ok: false, error: "DEVICE_KEY_MISMATCH" }
-    }
-
-    const updated = await general
-      .updateTable("device_keys")
-      .set({
-        name: input.name,
-        platform: input.platform ?? "windows",
-        os_version: input.osVersion ?? null,
-        launcher_version: input.launcherVersion ?? null,
-        last_seen_at: new Date(),
-        last_ip: input.ip,
-      })
-      .where("id", "=", existing.id)
-      .returningAll()
-      .executeTakeFirstOrThrow()
-
-    return { ok: true, device: toDto(updated) }
-  }
-
   const now = new Date()
 
-  // Only the very first device of an account is approved automatically. A
-  // revoked device must not re-open that door, so the check counts every row,
-  // not just the active ones. The account row is locked so two enrollments
-  // racing on a fresh account cannot both become active.
-  const inserted = await general.transaction().execute(async (trx) => {
+  // Everything happens under the account row lock: two enrollments of the same
+  // device id cannot race into a unique violation, and two enrollments of a
+  // fresh account cannot both become the automatically approved device.
+  return general.transaction().execute(async (trx): Promise<DeviceResult> => {
     await trx
       .selectFrom("accounts")
       .select("id")
@@ -162,6 +126,44 @@ export async function enrollDevice(input: EnrollDeviceInput): Promise<DeviceResu
       .forUpdate()
       .executeTakeFirst()
 
+    const existing = await trx
+      .selectFrom("device_keys")
+      .selectAll()
+      .where("account_id", "=", accountId)
+      .where("device_id", "=", input.deviceId)
+      .executeTakeFirst()
+
+    if (existing) {
+      if (existing.status === "revoked") {
+        return { ok: false, error: "DEVICE_REVOKED" }
+      }
+
+      // A new key means a reinstall: the launcher must use a new device id, so a
+      // silent key swap through a stolen launcher session is not possible.
+      if (existing.public_key !== input.publicKey) {
+        return { ok: false, error: "DEVICE_KEY_MISMATCH" }
+      }
+
+      const updated = await trx
+        .updateTable("device_keys")
+        .set({
+          name: input.name,
+          platform: input.platform ?? "windows",
+          os_version: input.osVersion ?? null,
+          launcher_version: input.launcherVersion ?? null,
+          last_seen_at: now,
+          last_ip: input.ip,
+        })
+        .where("id", "=", existing.id)
+        .returningAll()
+        .executeTakeFirstOrThrow()
+
+      return { ok: true, device: toDto(updated) }
+    }
+
+    // Only the very first device of an account is approved automatically. A
+    // revoked device must not re-open that door, so the check counts every row,
+    // not just the active ones.
     const devices = await trx
       .selectFrom("device_keys")
       .select(({ fn }) => fn.countAll<string>().as("count"))
@@ -170,7 +172,7 @@ export async function enrollDevice(input: EnrollDeviceInput): Promise<DeviceResu
 
     const firstDevice = Number(devices?.count ?? 0) === 0
 
-    return trx
+    const inserted = await trx
       .insertInto("device_keys")
       .values({
         account_id: accountId,
@@ -189,9 +191,9 @@ export async function enrollDevice(input: EnrollDeviceInput): Promise<DeviceResu
       })
       .returningAll()
       .executeTakeFirstOrThrow()
-  })
 
-  return { ok: true, device: toDto(inserted) }
+    return { ok: true, device: toDto(inserted) }
+  })
 }
 
 export async function approveDevice(nickname: string, id: string): Promise<DeviceResult> {
