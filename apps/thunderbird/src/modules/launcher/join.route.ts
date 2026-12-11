@@ -1,5 +1,5 @@
 import Elysia, { t } from "elysia";
-import { timingSafeEqual } from "node:crypto";
+import { createPublicKey, timingSafeEqual, verify } from "node:crypto";
 import { encodeBase32LowerCaseNoPadding } from "@oslojs/encoding";
 import { wrapError } from "@repo/shared/lib/helpers";
 import { auth } from "#/modules/auth/auth.model";
@@ -54,6 +54,9 @@ type TicketPayload = {
   server: string | null;
   ip: string;
   created_at: number;
+  /** Present when the ticket was issued to an enrolled device. */
+  deviceId?: string;
+  publicKey?: string;
 };
 
 const ticketKey = (ticket: string) => `join:ticket:${ticket}`;
@@ -131,12 +134,97 @@ const ticketRoute = new Elysia()
       return status(403, wrapError("SERVER_UNAVAILABLE"));
     }
 
+    const deviceFields = [body.deviceId, body.timestamp, body.nonce, body.signature];
+    const hasDevice = deviceFields.some((value) => value !== undefined && value !== null);
+    const attestationRequired = getEnv().ATTESTATION_REQUIRED === true;
+
+    if (attestationRequired && !hasDevice) {
+      return status(403, wrapError("DEVICE_REQUIRED"));
+    }
+
+    let device: { id: string, public_key: string } | null = null;
+
+    if (hasDevice) {
+      if (
+        typeof body.deviceId !== "string" ||
+        typeof body.timestamp !== "number" ||
+        typeof body.nonce !== "string" ||
+        typeof body.signature !== "string"
+      ) {
+        return status(403, wrapError("DEVICE_SIGNATURE_INVALID"));
+      }
+
+      const timestamp = Number(body.timestamp);
+      if (!Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > 120_000) {
+        return status(403, wrapError("DEVICE_TIMESTAMP_INVALID"));
+      }
+
+      const account = await general
+        .selectFrom("accounts")
+        .select("id")
+        .where("lower_nickname", "=", payload.nickname.toLowerCase())
+        .executeTakeFirst();
+
+      if (!account) return status(403, wrapError("ACCOUNT_NOT_FOUND"));
+
+      device = await general
+        .selectFrom("device_keys")
+        .select(["id", "public_key"])
+        .where("account_id", "=", account.id)
+        .where("device_id", "=", body.deviceId)
+        .executeTakeFirst() ?? null;
+
+      if (!device || device.public_key.length === 0) {
+        return status(403, wrapError("DEVICE_NOT_FOUND"));
+      }
+
+      const active = await general
+        .selectFrom("device_keys")
+        .select("status")
+        .where("id", "=", device.id)
+        .executeTakeFirst();
+
+      if (!active || active.status !== "active") {
+        return status(403, wrapError("DEVICE_INACTIVE"));
+      }
+
+      const replayKey = `device:nonce:${body.deviceId}:${body.nonce}`;
+      const fresh = await redisService
+        .getInstance()
+        .set(replayKey, "1", "EX", 120, "NX");
+
+      if (!fresh) return status(403, wrapError("DEVICE_REPLAY"));
+
+      const canonical = `ticket-request|${payload.nickname.toLowerCase()}|${body.deviceId}|${body.timestamp}|${body.nonce}`;
+
+      let valid = false;
+      try {
+        const key = createPublicKey({
+          key: Buffer.from(device.public_key, "base64"),
+          format: "der",
+          type: "spki",
+        });
+        valid = verify(null, Buffer.from(canonical), key, Buffer.from(body.signature, "base64"));
+      } catch {
+        valid = false;
+      }
+
+      if (!valid) return status(403, wrapError("DEVICE_SIGNATURE_INVALID"));
+
+      await general
+        .updateTable("device_keys")
+        .set({ last_seen_at: new Date(), last_ip: ip })
+        .where("id", "=", device.id)
+        .execute();
+    }
+
     const ticket = encodeBase32LowerCaseNoPadding(crypto.getRandomValues(new Uint8Array(32)));
     const record: TicketPayload = {
       nickname: payload.nickname,
       server,
       ip,
       created_at: Date.now(),
+      ...(device ? { deviceId: body.deviceId, publicKey: device.public_key } : {}),
     };
 
     await redisService
@@ -150,7 +238,13 @@ const ticketRoute = new Elysia()
       }
     };
   }, {
-    body: t.Object({ server: t.Optional(t.Nullable(t.String())) }),
+    body: t.Object({
+      server: t.Optional(t.Nullable(t.String())),
+      deviceId: t.Optional(t.String({ maxLength: 64 })),
+      timestamp: t.Optional(t.Number()),
+      nonce: t.Optional(t.String({ maxLength: 128 })),
+      signature: t.Optional(t.String({ maxLength: 256 })),
+    }),
     response: {
       200: withData(
         t.Object({
@@ -216,7 +310,14 @@ const verifyRoute = new Elysia()
     await markLauncher(record.nickname);
     publishAuthMode(record.nickname, "launcher");
 
-    return { data: { nickname: record.nickname } };
+    return {
+      data: {
+        nickname: record.nickname,
+        server: record.server,
+        deviceId: record.deviceId ?? null,
+        publicKey: record.publicKey ?? null,
+      },
+    };
   }, {
     body: t.Object({
       ticket: t.String({ maxLength: 64 }),
@@ -224,7 +325,12 @@ const verifyRoute = new Elysia()
       server: t.Optional(t.String({ maxLength: 32 })),
     }),
     response: {
-      200: withData(t.Object({ nickname: t.String() })),
+      200: withData(t.Object({
+        nickname: t.String(),
+        server: t.Nullable(t.String()),
+        deviceId: t.Nullable(t.String()),
+        publicKey: t.Nullable(t.String()),
+      })),
       403: withError(t.String()),
       404: withError(t.String()),
       503: withError(t.String()),

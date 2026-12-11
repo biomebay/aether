@@ -944,6 +944,49 @@ export const accountCredentials = pgTable("account_credentials", {
 	passwordUpdatedAt: timestamp("password_updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
 });
 
+export const deviceKeys = pgTable(
+	"device_keys",
+	{
+		id: bigint({ mode: "number" })
+			.primaryKey()
+			.generatedAlwaysAsIdentity({
+				name: "device_keys_id_seq",
+				startWith: 1,
+				increment: 1,
+				minValue: 1,
+				maxValue: "9223372036854775807",
+				cache: 1,
+			}),
+		accountId: integer("account_id")
+			.notNull()
+			.references(() => accounts.id, { onDelete: "cascade", onUpdate: "cascade" }),
+		deviceId: uuid("device_id").notNull(),
+		publicKey: text("public_key").notNull(),
+		algorithm: text().notNull().default("ed25519"),
+		name: text().notNull(),
+		platform: text().notNull().default("windows"),
+		osVersion: text("os_version"),
+		launcherVersion: text("launcher_version"),
+		status: text().notNull().default("pending"),
+		createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+		lastSeenAt: timestamp("last_seen_at", { withTimezone: true, mode: "string" }),
+		lastIp: text("last_ip"),
+		approvedAt: timestamp("approved_at", { withTimezone: true, mode: "string" }),
+		approvedBy: integer("approved_by")
+			.references(() => accounts.id, { onDelete: "set null" }),
+		revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "string" }),
+	},
+	(table) => [
+		unique("device_keys_account_device_unique").on(table.accountId, table.deviceId),
+		index("idx_device_keys_account_status").using(
+			"btree",
+			table.accountId.asc().nullsLast().op("int4_ops"),
+			table.status.asc().nullsLast().op("text_ops"),
+		),
+		check("device_keys_status_check", sql`status IN ('pending', 'active', 'revoked')`),
+	],
+);
+
 export const walletLots = pgTable(
 	"wallet_lots",
 	{
