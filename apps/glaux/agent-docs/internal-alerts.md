@@ -4,7 +4,7 @@ Route: `POST /internal/alerts` in `src/modules/service/alerts.route.ts`,
 fan-out in `src/shared/notify/alert.ts`.
 
 One authenticated request delivers the message to Gotify. Used by services
-outside this codebase (minotaur, wiki), host scripts and CI.
+outside this codebase (minotaur, sibyl), host scripts and CI.
 
 ## Auth
 
@@ -54,5 +54,5 @@ In-cluster services publish on `internal.health` instead:
 - Delivery is best-effort and never throws into the caller; there are no retries.
 - Callers should throttle themselves: every request sends one Gotify message.
 - Gotify is the only alert channel; glaux does not post alerts anywhere else.
-- `thunderbird` and `glaux` cover panic and boot failures; `minotaur` and `wiki`
+- `thunderbird` and `glaux` cover panic and boot failures; `minotaur` and `sibyl`
   need a `POST /internal/alerts` on their fatal boot path (or a NATS publisher).
