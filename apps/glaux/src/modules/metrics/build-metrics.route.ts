@@ -42,6 +42,8 @@ const buildMetricsSchema = t.Object({
 const buildMetricsQuerySchema = t.Object({
   app: t.Optional(t.String()),
   branch: t.Optional(t.String()),
+  /** Only rows younger than this many days; omitted or invalid means all time. */
+  days: t.Optional(t.Number()),
   limit: t.Optional(t.Number()),
 })
 
@@ -69,6 +71,7 @@ async function buildMetrics(db: MetricsDb, body: Static<typeof buildMetricsSchem
 
 async function getMetrics(db: MetricsDb, raw: Static<typeof buildMetricsQuerySchema>) {
   const limit = Math.min(Math.max(Number(raw.limit ?? 200) || 200, 1), 500)
+  const days = Math.min(Math.max(Number(raw.days ?? 0) || 0, 0), 3650)
 
   let query = db
     .selectFrom("build_metrics")
@@ -81,6 +84,10 @@ async function getMetrics(db: MetricsDb, raw: Static<typeof buildMetricsQuerySch
   }
   if (raw.branch) {
     query = query.where("branch", "=", raw.branch)
+  }
+  if (days > 0) {
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+    query = query.where("created_at", ">=", cutoff)
   }
 
   const rows = await query.execute()

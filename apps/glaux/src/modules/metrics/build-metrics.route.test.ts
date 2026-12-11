@@ -178,6 +178,27 @@ describe("GET /metrics/build", () => {
 		])
 	})
 
+	it("filters rows by the requested number of days", async () => {
+		await get("?days=30")
+
+		const filter = state.metrics.filters.find(([column]) => column === "created_at")
+		const cutoff = filter?.[1] as Date
+
+		expect(cutoff).toBeInstanceOf(Date)
+		expect(Math.abs(cutoff.getTime() - (Date.now() - 30 * 24 * 60 * 60 * 1000))).toBeLessThan(2000)
+	})
+
+	it("keeps all time when days is omitted or not a positive number", async () => {
+		await get()
+		expect(state.metrics.filters).toEqual([])
+
+		await get("?days=0")
+		expect(state.metrics.filters).toEqual([])
+
+		await get("?days=abc")
+		expect(state.metrics.filters).toEqual([])
+	})
+
 	it("defaults the limit to 200 and clamps it to 1..500", async () => {
 		await get()
 		expect(state.metrics.lastLimit).toBe(200)

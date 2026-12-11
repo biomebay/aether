@@ -11,6 +11,10 @@ Module: `src/modules/metrics/build-metrics.route.ts` (tests:
 `server_js_bytes`, `total_bytes`. Atlas CI calls it after the production build;
 the table is created on boot.
 
+`GET /metrics/build` accepts `app`, `branch`, `days` and `limit`. `days` keeps
+rows younger than that many days (clamped to 0..3650); omitted or `0` means all
+time. `limit` defaults to 200 and is clamped to 1..500.
+
 ## Configuration
 
 | variable | purpose |
