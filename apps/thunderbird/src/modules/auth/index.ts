@@ -8,6 +8,7 @@ import { session } from "./session.route";
 import { authLinks } from "./links.route";
 import { twoFactor } from "./two-factor.route";
 import { devices } from "./devices.route";
+import { recoveryRoute } from "./recovery.route";
 
 export const auth = new Elysia()
   .group("/auth", app => app
@@ -19,5 +20,6 @@ export const auth = new Elysia()
     .use(validate)
     .use(twoFactor)
     .use(session)
-    .use(devices),
+    .use(devices)
+    .use(recoveryRoute),
   );

@@ -2,6 +2,7 @@ import { defineRequiredUser } from "#/lib/define";
 import { withData, withError } from "#/shared/schemas";
 import Elysia, { t } from "elysia";
 import { changePassword, changePasswordSchema, deleteAccount } from "./account.model";
+import { accountRecovery } from "./recovery.route";
 import { ipPlugin } from "#/lib/plugins";
 import { buildRouteSummary } from "#/lib/routes";
 import { wrapError } from "@repo/shared/lib/helpers";
@@ -109,4 +110,5 @@ export const account = new Elysia()
       },
     },
     )
+    .use(accountRecovery)
   );

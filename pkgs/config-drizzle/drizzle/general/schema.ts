@@ -944,6 +944,16 @@ export const accountCredentials = pgTable("account_credentials", {
 	passwordUpdatedAt: timestamp("password_updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
 });
 
+export const accountRecovery = pgTable("account_recovery", {
+	accountId: integer("account_id")
+		.primaryKey()
+		.references(() => accounts.id, { onDelete: "cascade", onUpdate: "cascade" }),
+	phraseHash: text("phrase_hash").notNull(),
+	createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+	updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+	usedAt: timestamp("used_at", { withTimezone: true, mode: "string" }),
+});
+
 export const deviceKeys = pgTable(
 	"device_keys",
 	{

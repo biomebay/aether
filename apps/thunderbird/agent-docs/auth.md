@@ -9,9 +9,25 @@ Modules: `src/modules/auth` (login, registration, sessions, QR login),
 - Canonical tables: `accounts` + `account_credentials`. The legacy `AUTH` table
   was dropped (`0002_drop_auth.sql`) and nothing references it.
 - Registration is nickname + password + findout only. The seed phrase/mnemonic
-  was removed from the client and the API (`registerSchema` has no `hash`);
-  recovery is handled by an admin until 2FA and email/Telegram are added. Do not
-  reintroduce `hash` or restore the old routes.
+  was removed from the client and the API (`registerSchema` has no `hash`); do
+  not reintroduce `hash` or restore the old routes. Recovery is the web recovery
+  phrase below plus support; email is not used.
+
+## Recovery phrase
+
+- Web-only settings: `GET/POST /account/recovery` (cookie session). Creating or
+  rotating a phrase needs the current password and a 2FA code when 2FA is on.
+  The phrase is 12 BIP39 words (128 bits, English wordlist); only its Argon2id
+  hash is stored in `account_recovery`, the words are returned once.
+- `POST /auth/recover` (public, rate-limited by IP and nickname) takes nickname,
+  phrase and a new password: verifies the phrase, burns it (`used_at`), changes
+  the password, clears `account_totp` and `account_backup_codes`, and revokes
+  every session and game token. Unknown nickname, missing/used/wrong phrase all
+  answer `RECOVERY_INVALID`; the new password goes through `validatePasswordSafe`.
+- The phrase is the last-resort factor: a successful recovery disables 2FA (a
+  user who lost the authenticator can get back in) and the user re-enrolls 2FA
+  afterwards. Retiring the phrase requires generating a new one from the
+  settings.
 
 ## Sessions
 
