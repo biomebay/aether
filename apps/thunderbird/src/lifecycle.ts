@@ -76,7 +76,8 @@ export const lifecycle = defineLifecycle()
     critical: true,
     dependsOn: "db",
     start: () => signingKeys.ensure(),
-  })  .add("minio", {
+  })
+  .add("minio", {
     critical: false,
     timeoutMs: 20_000,
     start: () => minioService.start({

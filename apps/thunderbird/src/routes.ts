@@ -55,7 +55,6 @@ export const main = new Elysia()
   .use(account)
 
 const privatedGroup = new Elysia()
-  // TODO: make openapi with the different path (privated)
   .use(openApiPlugin())
   .group("", { detail: { tags: ["authorized"] } }, app => app
     .use(privated)
