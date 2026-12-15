@@ -303,6 +303,98 @@ describe("POST /auth/invalidate-session", () => {
 	});
 });
 
+describe("auth session management", () => {
+	const DAY_MS = 24 * 60 * 60 * 1000;
+
+	async function loginWeb() {
+		const response = await post("/auth/login/basic", { nickname: "Steve", password: "hunter22" });
+		const cookie = sessionCookie(response);
+		if (!cookie) throw new Error("expected session cookie");
+		return cookie;
+	}
+
+	function sessionIdOf(cookie: string) {
+		const token = cookie.slice("session=".length);
+		return new Bun.CryptoHasher("sha256").update(token).digest("hex");
+	}
+
+	function ageSession(cookie: string, ageMs: number) {
+		const token = cookie.slice("session=".length);
+		const userSessions = fakeRedis.zsets.get("user_sessions:Steve");
+		if (!userSessions) throw new Error("expected user sessions");
+		userSessions.set(token, Date.now() - ageMs);
+	}
+
+	it("rejects revoking another session from a fresh session", async () => {
+		await registerSteve();
+		const actor = await loginWeb();
+		const victim = await loginWeb();
+
+		const response = await call(`/auth/session/${sessionIdOf(victim)}`, {
+			method: "DELETE",
+			headers: { cookie: actor },
+		});
+
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ error: "INSUFFICIENT_PERMISSION_BY_TIME" });
+
+		const list = await call("/auth/session/list", { headers: { cookie: actor } });
+		expect((await list.json() as { data: unknown[] }).data).toHaveLength(2);
+	});
+
+	it("rejects revoking all sessions from a fresh session", async () => {
+		await registerSteve();
+		const actor = await loginWeb();
+		await loginWeb();
+
+		const response = await call("/auth/session/all", {
+			method: "DELETE",
+			headers: { cookie: actor },
+		});
+
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({ error: "INSUFFICIENT_PERMISSION_BY_TIME" });
+	});
+
+	it("allows revoking another session once the acting session is old enough", async () => {
+		await registerSteve();
+		const actor = await loginWeb();
+		const victim = await loginWeb();
+		ageSession(actor, 4 * DAY_MS);
+
+		const response = await call(`/auth/session/${sessionIdOf(victim)}`, {
+			method: "DELETE",
+			headers: { cookie: actor },
+		});
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ data: "OK" });
+
+		const list = await call("/auth/session/list", { headers: { cookie: actor } });
+		expect((await list.json() as { data: unknown[] }).data).toHaveLength(1);
+	});
+
+	it("allows revoking all other sessions once the acting session is old enough", async () => {
+		await registerSteve();
+		const actor = await loginWeb();
+		await loginWeb();
+		ageSession(actor, 4 * DAY_MS);
+
+		const response = await call("/auth/session/all", {
+			method: "DELETE",
+			headers: { cookie: actor },
+		});
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({ data: "OK" });
+
+		const list = await call("/auth/session/list", { headers: { cookie: actor } });
+		const body = await list.json() as { data: Array<{ id: string }> };
+		expect(body.data).toHaveLength(1);
+		expect(body.data[0]?.id).toBe(sessionIdOf(actor));
+	});
+});
+
 describe("launcher auth", () => {
 	async function launcherLogin() {
 		await registerSteve();

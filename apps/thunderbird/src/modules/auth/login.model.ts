@@ -79,7 +79,7 @@ const SESSION_EXPIRE_MS = SESSION_EXPIRE_S * 1000;
 const MIN_SESSION_EXPIRE_S = SESSION_EXPIRE_S / 2; // 15 days
 const MIN_SESSION_EXPIRE_MS = MIN_SESSION_EXPIRE_S * 1000;
 const SESSIONS_LENGTH_LIMIT = 15; // 15 sessions per user
-/** Managing sessions (list delete) requires the acting session to be this old. */
+/** Deleting sessions (one or all) requires the acting session to be this old. */
 const SESSION_MANAGE_MIN_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 /** Session JSON is written at most once per five minutes for `last_seen`. */
 const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
@@ -592,10 +592,9 @@ export const sessions = {
     return tokensToDelete.length;
   },
   /**
-   * Deletes one session by its opaque id. A freshly logged-in session may
-   * revoke a stolen one immediately; only the mass logout keeps the age gate.
-   * The acting session cannot delete itself. Returns false when the id is
-   * unknown (already deleted or expired).
+   * Deletes one session by its opaque id. The acting session must be old
+   * enough and cannot delete itself. Returns false when the id is unknown
+   * (already deleted or expired).
    */
   async deleteById({
     nickname,
@@ -609,7 +608,7 @@ export const sessions = {
     const redisClient = redisService.getInstance();
     const sessionsListKey = sessions.getUserSessionsKey(nickname);
 
-    await assertCanManageSessions(nickname, sessionToken, { requireAge: false });
+    await assertCanManageSessions(nickname, sessionToken);
 
     if (targetId === sessionId(sessionToken)) {
       throw new Error("CANNOT_DELETE_CURRENT");
@@ -640,21 +639,14 @@ export const sessions = {
   },
 };
 
-/**
- * The acting session must exist. Revoking one other session is allowed right
- * after login; deleting every other session keeps the age gate.
- */
-async function assertCanManageSessions(
-  nickname: string,
-  sessionToken: string,
-  { requireAge = true }: { requireAge?: boolean } = {},
-): Promise<void> {
+/** The acting session must exist and be old enough to manage other sessions. */
+async function assertCanManageSessions(nickname: string, sessionToken: string): Promise<void> {
   const redisClient = redisService.getInstance();
   const score = await redisClient.zscore(sessions.getUserSessionsKey(nickname), sessionToken);
 
   if (score === null) throw new Error("INSUFFICIENT_PERMISSION_BY_EXISTANCE");
 
-  if (requireAge && Date.now() - Number(score) < SESSION_MANAGE_MIN_AGE_MS) {
+  if (Date.now() - Number(score) < SESSION_MANAGE_MIN_AGE_MS) {
     throw new Error("INSUFFICIENT_PERMISSION_BY_TIME");
   }
 }

@@ -41,7 +41,9 @@ Modules: `src/modules/auth` (login, registration, sessions, QR login),
   round-trip and caches `token -> nickname` for the rest of the request, so route
   guards do not read the session again.
 - Session list and revocation: `session.route.ts`; logout/invalidation:
-  `invalidate.route.ts`.
+  `invalidate.route.ts`. Deleting one other session or all other sessions
+  requires the acting session to be at least 3 days old
+  (`INSUFFICIENT_PERMISSION_BY_TIME`).
 
 ## API keys
 
