@@ -191,9 +191,37 @@ type MultiResult = [Error | null, unknown];
 export class MemoryRedis {
 	readonly strings = new Map<string, string>();
 	readonly zsets = new Map<string, Map<string, number>>();
+	readonly hashes = new Map<string, Map<string, string>>();
 
 	async get(key: string): Promise<string | null> {
 		return this.strings.get(key) ?? null;
+	}
+
+	async exists(key: string): Promise<number> {
+		return this.strings.has(key) || this.zsets.has(key) || this.hashes.has(key) ? 1 : 0;
+	}
+
+	async hset(key: string, values: Record<string, string | undefined> | string, value?: string): Promise<number> {
+		const map = this.hashes.get(key) ?? new Map<string, string>();
+
+		if (typeof values === "string") {
+			map.set(values, String(value));
+		} else {
+			for (const [field, fieldValue] of Object.entries(values)) {
+				if (fieldValue !== undefined) map.set(field, String(fieldValue));
+			}
+		}
+
+		this.hashes.set(key, map);
+		return typeof values === "string" ? 1 : Object.keys(values).length;
+	}
+
+	async hget(key: string, field: string): Promise<string | null> {
+		return this.hashes.get(key)?.get(field) ?? null;
+	}
+
+	async hgetall(key: string): Promise<Record<string, string>> {
+		return Object.fromEntries(this.hashes.get(key) ?? []);
 	}
 
 	async set(key: string, value: string): Promise<"OK"> {
@@ -206,6 +234,7 @@ export class MemoryRedis {
 		for (const key of keys.flat()) {
 			if (this.strings.delete(key)) removed += 1;
 			if (this.zsets.delete(key)) removed += 1;
+			if (this.hashes.delete(key)) removed += 1;
 		}
 		return removed;
 	}
@@ -279,6 +308,10 @@ export class MemoryRedis {
 	multi(): MemoryMulti {
 		return new MemoryMulti(this);
 	}
+
+	pipeline(): MemoryMulti {
+		return new MemoryMulti(this);
+	}
 }
 
 /** Chainable stand-in for `ioredis`'s pipeline: every command runs at `exec`. */
@@ -286,6 +319,22 @@ class MemoryMulti {
 	private readonly results: MultiResult[] = [];
 
 	constructor(private readonly redis: MemoryRedis) {}
+
+	hset(key: string, values: Record<string, string | undefined> | string, value?: string): this {
+		const map = this.redis.hashes.get(key) ?? new Map<string, string>();
+
+		if (typeof values === "string") {
+			map.set(values, String(value));
+		} else {
+			for (const [field, fieldValue] of Object.entries(values)) {
+				if (fieldValue !== undefined) map.set(field, String(fieldValue));
+			}
+		}
+
+		this.redis.hashes.set(key, map);
+		this.results.push([null, typeof values === "string" ? 1 : Object.keys(values).length]);
+		return this;
+	}
 
 	set(key: string, value: string): this {
 		this.redis.strings.set(key, String(value));
@@ -298,6 +347,7 @@ class MemoryMulti {
 		for (const key of keys.flat()) {
 			if (this.redis.strings.delete(key)) removed += 1;
 			if (this.redis.zsets.delete(key)) removed += 1;
+			if (this.redis.hashes.delete(key)) removed += 1;
 		}
 		this.results.push([null, removed]);
 		return this;

@@ -13,6 +13,7 @@ import {
   type DeviceDto,
   type DeviceResult,
 } from "./devices.model"
+import { isReauthValid, REAUTH_HEADER } from "./reauth.model"
 
 const deviceSchema = t.Object({
   id: t.String(),
@@ -94,10 +95,18 @@ const enrollRoute = new Elysia()
 
 const approveRoute = new Elysia()
   .use(defineRequiredClientUser())
-  .post("/:id/approve", async ({ session, nickname, params: { id }, status }) => {
+  .post("/:id/approve", async ({ session, nickname, params: { id }, headers, status }) => {
     const payload = await auth.getSessionPayload(session)
-    if (!payload || payload.client === "launcher") {
-      return status(403, wrapError("WEB_SESSION_REQUIRED"))
+    if (!payload) return status(403, wrapError("WEB_SESSION_REQUIRED"))
+
+    if (payload.client === "launcher") {
+      const valid = await isReauthValid({
+        token: headers[REAUTH_HEADER],
+        nickname,
+        sessionToken: session,
+      })
+
+      if (!valid) return status(403, wrapError("REAUTH_REQUIRED"))
     }
 
     const result = await approveDevice(nickname, id)
@@ -117,10 +126,18 @@ const approveRoute = new Elysia()
 
 const revokeRoute = new Elysia()
   .use(defineRequiredClientUser())
-  .delete("/:id", async ({ session, nickname, params: { id }, status }) => {
+  .delete("/:id", async ({ session, nickname, params: { id }, headers, status }) => {
     const payload = await auth.getSessionPayload(session)
-    if (!payload || payload.client === "launcher") {
-      return status(403, wrapError("WEB_SESSION_REQUIRED"))
+    if (!payload) return status(403, wrapError("WEB_SESSION_REQUIRED"))
+
+    if (payload.client === "launcher") {
+      const valid = await isReauthValid({
+        token: headers[REAUTH_HEADER],
+        nickname,
+        sessionToken: session,
+      })
+
+      if (!valid) return status(403, wrapError("REAUTH_REQUIRED"))
     }
 
     const result = await revokeDevice(nickname, id)

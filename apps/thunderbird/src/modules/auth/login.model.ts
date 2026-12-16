@@ -561,11 +561,11 @@ export const sessions = {
     return dataRows;
   },
   /** Deletes every session except the acting one; returns how many were removed. */
-  async delete({ nickname, sessionToken }: { nickname: string; sessionToken: string }): Promise<number> {
+  async delete({ nickname, sessionToken, skipAgeCheck = false }: { nickname: string; sessionToken: string; skipAgeCheck?: boolean }): Promise<number> {
     const redisClient = redisService.getInstance();
     const sessionsListKey = sessions.getUserSessionsKey(nickname);
 
-    await assertCanManageSessions(nickname, sessionToken);
+    if (!skipAgeCheck) await assertCanManageSessions(nickname, sessionToken);
 
     const allSessionTokens: string[] = await redisClient.zrange(sessionsListKey, 0, -1);
     const tokensToDelete = allSessionTokens.filter((token) => token !== sessionToken);
@@ -600,15 +600,17 @@ export const sessions = {
     nickname,
     targetId,
     sessionToken,
+    skipAgeCheck = false,
   }: {
     nickname: string;
     targetId: string;
     sessionToken: string;
+    skipAgeCheck?: boolean;
   }): Promise<boolean> {
     const redisClient = redisService.getInstance();
     const sessionsListKey = sessions.getUserSessionsKey(nickname);
 
-    await assertCanManageSessions(nickname, sessionToken);
+    if (!skipAgeCheck) await assertCanManageSessions(nickname, sessionToken);
 
     if (targetId === sessionId(sessionToken)) {
       throw new Error("CANNOT_DELETE_CURRENT");
@@ -651,11 +653,12 @@ async function assertCanManageSessions(nickname: string, sessionToken: string): 
   }
 }
 
-type LoginQRKeyPayload = {
+export type LoginQRKeyPayload = {
   ua: string;
   vId: string;
   ip: string;
   status: "pending" | "verified" | "confirmed";
+  client: "web" | "launcher";
   verifiedBy?: string;
 };
 
@@ -672,6 +675,7 @@ type LoginQRGenerateParams = {
   visitorId: string;
   userAgentStr: string;
   ip: string;
+  client?: "web" | "launcher";
 };
 export const QR_VERIFY_TIMEOUT_S = 120;
 export const QR_CONFIRM_TIMEOUT_S = 60;
@@ -685,7 +689,7 @@ export const loginQR = {
       .getInstance()
       .publish(this.createQRSubject(type, token), JSON.stringify({ data: token }));
   },
-  async generate({ visitorId, ip, userAgentStr }: LoginQRGenerateParams): Promise<QRGeneratePayload> {
+  async generate({ visitorId, ip, userAgentStr, client = "web" }: LoginQRGenerateParams): Promise<QRGeneratePayload> {
     const token = nanoid(12);
     const redisClient = redisService.getInstance();
     const key = this.getQRTokenKey(token);
@@ -695,6 +699,7 @@ export const loginQR = {
       vId: visitorId,
       ip,
       status: "pending",
+      client,
     };
 
     const createQRResult = await redisClient
@@ -731,6 +736,22 @@ export const loginQR = {
     const redisClient = redisService.getInstance();
     const key = this.getQRTokenKey(token);
     return await redisClient.exists(key);
+  },
+  async getStatus(token: string): Promise<{ status: LoginQRKeyPayload["status"]; client: "web" | "launcher" } | null> {
+    const redisClient = redisService.getInstance();
+    const key = this.getQRTokenKey(token);
+    const status = await redisClient.hget(key, "status");
+    const client = await redisClient.hget(key, "client");
+
+    if (!status) return null;
+
+    return {
+      status: status as LoginQRKeyPayload["status"],
+      client: client === "launcher" ? "launcher" : "web",
+    };
+  },
+  async discard(token: string): Promise<void> {
+    await redisService.getInstance().del(this.getQRTokenKey(token));
   },
   async confirm({ token, nickname }: { token: string; nickname: string }): Promise<void> {
     const redisClient = redisService.getInstance();

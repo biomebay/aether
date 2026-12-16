@@ -23,6 +23,8 @@ export type ManifestBundle = {
 export type ContentManifest = {
 	files: ManifestEntry[];
 	bundles?: Record<string, ManifestBundle>;
+	/** Minimum biomebay-client mod version required by the launcher. */
+	minClientVersion?: string;
 };
 
 /** Entries without `minecraft` predate multi-version content and belong to 1.20.4 only. */
@@ -123,7 +125,11 @@ export function upsertManifestEntry(manifest: ContentManifest, entry: ManifestEn
 		}
 	}
 
-	return { files: next, bundles };
+	return {
+		files: next,
+		bundles,
+		...(manifest.minClientVersion ? { minClientVersion: manifest.minClientVersion } : {}),
+	};
 }
 
 /**

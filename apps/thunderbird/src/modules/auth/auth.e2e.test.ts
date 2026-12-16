@@ -155,6 +155,7 @@ const sessionCookie = (response: Response): string | null => {
 beforeEach(async () => {
 	fakeRedis.strings.clear();
 	fakeRedis.zsets.clear();
+	fakeRedis.hashes.clear();
 
 	state.accounts.length = 0;
 	state.players.length = 0;
@@ -433,6 +434,116 @@ describe("launcher auth", () => {
 		const response = await call("/auth/client/validate", { headers: { authorization: "Bearer nope" } });
 
 		expect(response.status).toBe(401);
+	});
+
+	it("logs in via launcher QR after web confirmation", async () => {
+		await registerSteve();
+		const webLogin = await post("/auth/login/basic", { nickname: "Steve", password: "hunter22" });
+		const cookie = sessionCookie(webLogin);
+		expect(cookie).toBeTruthy();
+
+		const generated = await post("/auth/client/qr/generate", { visitorId: "launcher-test" });
+		expect(generated.status).toBe(200);
+		const { data: qr } = await generated.json() as { data: { token: string; url: string; expiresIn: number } };
+		expect(qr.url).toBe(`https://app.fasberry.fun/qr?token=${qr.token}`);
+		expect(qr.expiresIn).toBeGreaterThan(0);
+
+		const status = async () => {
+			const response = await call(`/auth/client/qr/status?token=${qr.token}`);
+			return (await response.json() as { data: { status: string } }).data.status;
+		};
+
+		expect(await status()).toBe("pending");
+
+		const early = await call(`/auth/client/qr/claim?token=${qr.token}`, { method: "POST" });
+		expect(early.status).toBe(400);
+		expect(await early.json()).toEqual({ error: "LOGIN_NOT_VERIFIED" });
+
+		const validation = await call(`/auth/login/qr/validate?token=${qr.token}`);
+		expect((await validation.json() as { data: { browser: string } }).data.browser).toBe("Biomebay Launcher");
+
+		const confirm = await call(`/auth/login/qr/confirm?token=${qr.token}`, {
+			method: "POST",
+			headers: { cookie: cookie! },
+		});
+		expect(confirm.status).toBe(200);
+		expect(await status()).toBe("verified");
+
+		const claimed = await call(`/auth/client/qr/claim?token=${qr.token}`, { method: "POST" });
+		expect(claimed.status).toBe(200);
+		const { data: session } = await claimed.json() as {
+			data: { token: string; nickname: string; avatar: string; expires_at: string };
+		};
+		expect(session.nickname).toBe("Steve");
+		expect(session.avatar).toBe("http://localhost/avatars/Steve.png");
+		expect(new Date(session.expires_at).getTime()).toBeGreaterThan(Date.now());
+
+		const valid = await call("/auth/client/validate", {
+			headers: { authorization: `Bearer ${session.token}` },
+		});
+		expect(valid.status).toBe(200);
+
+		const second = await call(`/auth/client/qr/claim?token=${qr.token}`, { method: "POST" });
+		expect(second.status).toBe(400);
+
+		const webCreate = await call(`/auth/login/qr/create?token=${qr.token}`, { method: "POST" });
+		expect(webCreate.status).toBe(400);
+	});
+
+	it("can cancel a pending launcher QR", async () => {
+		const generated = await post("/auth/client/qr/generate", { visitorId: "launcher-test" });
+		const { data: qr } = await generated.json() as { data: { token: string } };
+
+		const cancel = await call(`/auth/client/qr/cancel?token=${qr.token}`, { method: "POST" });
+		expect(cancel.status).toBe(200);
+
+		const status = await call(`/auth/client/qr/status?token=${qr.token}`);
+		expect((await status.json() as { data: { status: string } }).data.status).toBe("expired");
+	});
+
+	it("lists and revokes sessions after launcher re-auth", async () => {
+		await registerSteve();
+		const webLogin = await post("/auth/login/basic", { nickname: "Steve", password: "hunter22" });
+		expect(sessionCookie(webLogin)).toBeTruthy();
+
+		const launcher = await post("/auth/client/login", { nickname: "Steve", password: "hunter22" });
+		const { data: launcherData } = await launcher.json() as { data: { token: string } };
+		const headers = { authorization: `Bearer ${launcherData.token}` };
+
+		const listed = await call("/auth/client/sessions", { headers });
+		expect(listed.status).toBe(200);
+		const listBody = await listed.json() as {
+			data: { current: string; sessions: Array<{ id: string; client?: string }> };
+		};
+		expect(listBody.data.sessions).toHaveLength(2);
+		const victim = listBody.data.sessions.find((item) => item.id !== listBody.data.current);
+		expect(victim).toBeTruthy();
+
+		const denied = await call(`/auth/client/sessions/${victim!.id}`, { method: "DELETE", headers });
+		expect(denied.status).toBe(403);
+		expect(await denied.json()).toEqual({ error: "REAUTH_REQUIRED" });
+
+		const wrong = await post("/auth/client/reauth", { password: "wrong-pass" }, { headers });
+		expect(wrong.status).toBe(400);
+		expect(await wrong.json()).toEqual({ error: "PASSWORD_OR_LOGIN_INCORRECT" });
+
+		const reauth = await post("/auth/client/reauth", { password: "hunter22" }, { headers });
+		expect(reauth.status).toBe(200);
+		const { data: stepUp } = await reauth.json() as { data: { token: string; expiresAt: number } };
+		expect(stepUp.token).toHaveLength(64);
+		expect(stepUp.expiresAt).toBeGreaterThan(Date.now());
+
+		const authedHeaders = { ...headers, "x-biomebay-reauth": stepUp.token };
+		const revoked = await call(`/auth/client/sessions/${victim!.id}`, {
+			method: "DELETE",
+			headers: authedHeaders,
+		});
+		expect(revoked.status).toBe(200);
+
+		const after = await call("/auth/client/sessions", { headers });
+		const afterBody = await after.json() as { data: { current: string; sessions: Array<{ id: string }> } };
+		expect(afterBody.data.sessions).toHaveLength(1);
+		expect(afterBody.data.sessions[0]?.id).toBe(listBody.data.current);
 	});
 
 	it("throttles repeated launcher logins per nickname", async () => {

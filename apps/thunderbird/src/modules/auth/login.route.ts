@@ -342,9 +342,9 @@ export const withQR = new Elysia()
     },
     ))
   .post("/create", async ({ query: { token: qrToken }, status, ...ctx }) => {
-    const { vId, ua, ip, verifiedBy } = await loginQR.getData(qrToken);
+    const { vId, ua, ip, verifiedBy, client } = await loginQR.getData(qrToken);
 
-    if (!verifiedBy) {
+    if (!verifiedBy || client === "launcher") {
       throw status(400, wrapError("LOGIN_NOT_VERIFIED"));
     }
 
@@ -394,7 +394,7 @@ export const withQR = new Elysia()
     };
 
     const data: QRValidateTokenPayload = {
-      browser: parsedUA.browser.name ?? "Unknown",
+      browser: pd.client === "launcher" ? "Biomebay Launcher" : parsedUA.browser.name ?? "Unknown",
       geo: {
         city: geo.city,
         country: geo.country,

@@ -60,6 +60,12 @@ server-side checks remain the anti-cheat layer.
 8. The launcher stops the signer when the game process exits. The title-screen
    Play button asks the launcher for a fresh ticket through the same local
    endpoint, then connects to the returned ticket host.
+9. The client mod also reconnects automatically after a kick or a proxy/backend
+   restart: on the disconnect screen it asks the signer for a fresh ticket on a
+   background thread and connects again (three attempts, with backoff). A
+   revoked session or an unapproved device is terminal: the mod shows a reason,
+   opens the launcher, and the gate reports `DEVICE_*`/session errors with a
+   dedicated message.
 
 ## Launcher
 
@@ -90,6 +96,13 @@ Endpoints:
   brand-new account is active.
 - `GET /launcher/devices` (launcher session): status of the current account's
   devices.
+- Launcher account management: `POST /auth/client/reauth` verifies the account
+  password plus 2FA when enabled and returns a 5-minute step-up token bound to
+  the acting launcher session. Launcher mutations (`POST
+  /auth/devices/:id/approve`, `DELETE /auth/devices/:id`, `DELETE
+  /auth/client/sessions/:id`, `DELETE /auth/client/sessions/all`) require that
+  token in `x-biomebay-reauth`; a bare launcher session cannot approve or revoke
+  itself. `GET /auth/client/sessions` lists sessions with the current id.
 - `POST /launcher/session/ticket`: add `deviceId`, `timestamp`, `nonce`,
   `signature`; reject missing/inactive devices and stale timestamps.
 - `POST /launcher/session/verify`: response adds `deviceId`, `publicKey`,

@@ -25,9 +25,11 @@ const manifestPayloadSchema = t.Object({
       t.Object({
         version: t.String(),
         files: t.Array(t.String()),
+        minClientVersion: t.Optional(t.String()),
       }),
     ),
   ),
+  minClientVersion: t.Optional(t.String()),
   expires_in: t.Number(),
 });
 
@@ -53,6 +55,7 @@ export const contentManifest = new Elysia()
         data: {
           files,
           bundles: manifest.bundles ?? {},
+          ...(manifest.minClientVersion ? { minClientVersion: manifest.minClientVersion } : {}),
           expires_in: PRESIGN_TTL_S,
         },
       };

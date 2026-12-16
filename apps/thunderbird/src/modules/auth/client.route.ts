@@ -1,8 +1,8 @@
 import Elysia, { t } from "elysia";
 import { wrapError } from "@repo/shared/lib/helpers";
 import { auth } from "./auth.model";
-import { session as sessionService } from "./login.model";
-import { defineOptionalBearerSession, resolveNickname } from "#/lib/define";
+import { loginQR, QR_VERIFY_TIMEOUT_S, session as sessionService, sessionId, sessions as sessionList, sessionsParsedPayloadSchema } from "./login.model";
+import { defineOptionalBearerSession, defineRequiredClientUser, resolveNickname } from "#/lib/define";
 import { ipPlugin } from "#/lib/plugins";
 import { buildRouteSummary } from "#/lib/routes";
 import { withData, withError } from "#/shared/schemas";
@@ -10,11 +10,14 @@ import { DateTime } from "#/helpers/typebox";
 import { skinsService } from "#/shared/services/skins";
 import { changePassword } from "#/modules/account/account.model";
 import { allowRequest, LIMITS } from "#/shared/services/rate-limit";
+import { getEnv } from "#/shared/env";
 import {
 	consumeTwoFactorChallenge,
 	createTwoFactorChallenge,
 	isTwoFactorEnabled,
+	verifySecondFactor,
 } from "./two-factor.model";
+import { createReauthToken, isReauthValid, REAUTH_HEADER } from "./reauth.model";
 
 /**
  * Head images live in a private bucket; hand the launcher an API link that it
@@ -255,6 +258,233 @@ const sessionRoute = new Elysia()
     },
   });
 
+
+const qrTokenSchema = t.Object({
+  token: t.String({ minLength: 8, maxLength: 64 }),
+});
+
+const qrGenerateSchema = t.Object({
+  visitorId: t.Optional(t.String({ maxLength: 128 })),
+});
+
+const qrStatusPayload = t.Object({
+  status: t.UnionEnum(["pending", "verified", "expired"]),
+});
+
+/**
+ * Launcher QR login: the launcher shows a QR carrying a short-lived token, an
+ * authenticated web session confirms it, and only then the launcher claims a
+ * launcher session token. It never shares the browser `/auth/login/qr/create`
+ * cookie path.
+ */
+const qrLoginRoute = new Elysia()
+  .use(ipPlugin())
+  .post("/qr/generate", async ({ ip, headers, body, status }) => {
+    if (!(await allowRequest("client-qr:ip", ip, LIMITS.webLoginIp.limit, LIMITS.webLoginIp.window))) {
+      return status(429, wrapError("TOO_MANY_REQUESTS"));
+    }
+
+    const { token } = await loginQR.generate({
+      ip,
+      visitorId: body.visitorId ?? "",
+      userAgentStr: headers["user-agent"] ?? "Biomebay Launcher",
+      client: "launcher",
+    });
+
+    const appUrl = (getEnv().PUBLIC_APP_URL ?? "https://app.fasberry.fun").replace(/\/+$/, "");
+    const url = `${appUrl}/qr?token=${encodeURIComponent(token)}`;
+
+    return { data: { token, url, expiresIn: QR_VERIFY_TIMEOUT_S } };
+  }, {
+    body: qrGenerateSchema,
+    response: {
+      200: withData(t.Object({
+        token: t.String(),
+        url: t.String(),
+        expiresIn: t.Number(),
+      })),
+      429: withError(t.UnionEnum(["TOO_MANY_REQUESTS"])),
+    },
+    detail: { summary: buildRouteSummary("Generate a launcher login QR") },
+  })
+  .get("/qr/status", async ({ query: { token } }) => {
+    const state = await loginQR.getStatus(token);
+
+    if (!state || state.client !== "launcher") {
+      return { data: { status: "expired" as const } };
+    }
+
+    const status = state.status === "pending" || state.status === "verified" ? state.status : "expired";
+    return { data: { status } };
+  }, {
+    query: qrTokenSchema,
+    response: { 200: withData(qrStatusPayload) },
+    detail: { summary: buildRouteSummary("Check a launcher login QR") },
+  })
+  .post("/qr/claim", async ({ query: { token }, request, ip, status }) => {
+    const state = await loginQR.getStatus(token);
+    if (!state || state.client !== "launcher") {
+      return status(400, wrapError("LOGIN_NOT_VERIFIED"));
+    }
+
+    const data = await loginQR.getData(token).catch(() => null);
+    if (!data || data.status !== "verified" || !data.verifiedBy) {
+      return status(400, wrapError("LOGIN_NOT_VERIFIED"));
+    }
+
+    const identity = await auth.getUserIdentity(data.verifiedBy);
+    if (!identity) return status(400, wrapError("LOGIN_NOT_VERIFIED"));
+
+    await sessionService.deleteByClient(identity.nickname, "launcher");
+
+    const { token: sessionToken, expires_at } = await sessionService.create({
+      nickname: identity.nickname,
+      ip: data.ip || ip,
+      client: "launcher",
+      userAgentStr: data.ua,
+    });
+
+    await loginQR.afterCreateSession({ qrToken: token });
+
+    const avatar = publicAvatar(request, await skinsService.player.getAvatar(identity.nickname));
+
+    return {
+      data: {
+        nickname: identity.nickname,
+        uuid: identity.uuid,
+        avatar,
+        token: sessionToken,
+        expires_at,
+      },
+    };
+  }, {
+    query: qrTokenSchema,
+    response: {
+      200: withData(loginPayloadSchema),
+      400: withError(t.UnionEnum(["LOGIN_NOT_VERIFIED"])),
+    },
+    detail: { summary: buildRouteSummary("Claim a confirmed launcher login QR") },
+  })
+  .post("/qr/cancel", async ({ query: { token } }) => {
+    const state = await loginQR.getStatus(token);
+    if (state?.client === "launcher") await loginQR.discard(token);
+    return { data: "OK" as const };
+  }, {
+    query: qrTokenSchema,
+    response: { 200: withData(t.Literal("OK")) },
+    detail: { summary: buildRouteSummary("Cancel a launcher login QR") },
+  });
+
+
+const launcherSessionsPayloadSchema = t.Object({
+  current: t.String(),
+  sessions: sessionsParsedPayloadSchema,
+});
+
+const reauthRoute = new Elysia()
+  .use(defineRequiredClientUser())
+  .post("/reauth", async ({ session, nickname, body, status }) => {
+    const payload = await auth.getSessionPayload(session);
+
+    if (!payload || payload.client !== "launcher") {
+      return status(401, wrapError("LAUNCHER_SESSION_REQUIRED"));
+    }
+
+    if (!(await allowRequest("client-reauth:nick", nickname.toLowerCase(), LIMITS.clientLoginNickname.limit, LIMITS.clientLoginNickname.window))) {
+      return status(429, wrapError("TOO_MANY_REQUESTS"));
+    }
+
+    const account = await auth.getAccount(nickname);
+    if (!account || !(await Bun.password.verify(body.password, account.hash))) {
+      return status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
+    }
+
+    if (await isTwoFactorEnabled(nickname)) {
+      const code = body.code?.trim() ?? "";
+      if (!code) return status(400, wrapError("TWO_FACTOR_REQUIRED"));
+
+      const verified = await verifySecondFactor(nickname, code);
+      if (!verified.ok) return status(400, wrapError("TWO_FACTOR_INVALID"));
+    }
+
+    const result = await createReauthToken({ nickname, sessionToken: session });
+    return { data: result };
+  }, {
+    body: t.Object({
+      password: t.String({ minLength: 1, maxLength: 72 }),
+      code: t.Optional(t.String({ maxLength: 64 })),
+    }),
+    response: {
+      200: withData(t.Object({
+        token: t.String(),
+        expiresAt: t.Number(),
+      })),
+      400: withError(t.UnionEnum([
+        "PASSWORD_OR_LOGIN_INCORRECT",
+        "TWO_FACTOR_REQUIRED",
+        "TWO_FACTOR_INVALID",
+      ])),
+      401: withError(t.UnionEnum(["LAUNCHER_SESSION_REQUIRED"])),
+      429: withError(t.UnionEnum(["TOO_MANY_REQUESTS"])),
+    },
+    detail: { summary: buildRouteSummary("Re-authenticate a launcher session") },
+  });
+
+const launcherSessionsRoute = new Elysia()
+  .use(defineRequiredClientUser())
+  .get("/sessions", async ({ session, nickname }) => {
+    const sessions = await sessionList.get(nickname);
+    return { data: { current: sessionId(session), sessions } };
+  }, {
+    response: { 200: withData(launcherSessionsPayloadSchema) },
+    detail: { summary: buildRouteSummary("List account sessions for the launcher") },
+  })
+  .delete("/sessions/all", async ({ session, nickname, headers, status }) => {
+    if (!(await isReauthValid({ token: headers[REAUTH_HEADER], nickname, sessionToken: session }))) {
+      return status(403, wrapError("REAUTH_REQUIRED"));
+    }
+
+    const removed = await sessionList.delete({ nickname, sessionToken: session, skipAgeCheck: true });
+    return { data: { removed } };
+  }, {
+    response: {
+      200: withData(t.Object({ removed: t.Number() })),
+      403: withError(t.UnionEnum(["REAUTH_REQUIRED"])),
+    },
+    detail: { summary: buildRouteSummary("Revoke other account sessions for the launcher") },
+  })
+  .delete("/sessions/:id", async ({ session, nickname, headers, params: { id }, status }) => {
+    if (!(await isReauthValid({ token: headers[REAUTH_HEADER], nickname, sessionToken: session }))) {
+      return status(403, wrapError("REAUTH_REQUIRED"));
+    }
+
+    try {
+      const removed = await sessionList.deleteById({
+        nickname,
+        targetId: id,
+        sessionToken: session,
+        skipAgeCheck: true,
+      });
+
+      if (!removed) return status(404, wrapError("SESSION_NOT_FOUND"));
+      return { data: "OK" as const };
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "UNKNOWN";
+      if (code === "CANNOT_DELETE_CURRENT") return status(400, wrapError(code));
+      return status(500, wrapError("UNKNOWN"));
+    }
+  }, {
+    params: t.Object({ id: t.String({ minLength: 16, maxLength: 128 }) }),
+    response: {
+      200: withData(t.Literal("OK")),
+      400: withError(t.UnionEnum(["CANNOT_DELETE_CURRENT"])),
+      403: withError(t.UnionEnum(["REAUTH_REQUIRED"])),
+      404: withError(t.UnionEnum(["SESSION_NOT_FOUND"])),
+      500: withError(t.UnionEnum(["UNKNOWN"])),
+    },
+    detail: { summary: buildRouteSummary("Revoke an account session for the launcher") },
+  });
+
 /**
  * Launcher-facing auth endpoints.
  *
@@ -266,5 +496,8 @@ export const clientAuth = new Elysia()
   .group("/client", app => app
     .use(loginRoute)
     .use(loginTwoFactorRoute)
-    .use(sessionRoute),
+    .use(sessionRoute)
+    .use(qrLoginRoute)
+    .use(reauthRoute)
+    .use(launcherSessionsRoute),
   );
