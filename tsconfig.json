@@ -3,7 +3,9 @@
 	"references": [
 		{ "path": "./apps/thunderbird" },
 		{ "path": "./apps/glaux" },
+		{ "path": "./apps/workers/generate-types" },
 		{ "path": "./pkgs/shared" },
-		{ "path": "./pkgs/core" }
+		{ "path": "./pkgs/core" },
+		{ "path": "./pkgs/config-drizzle" }
 	]
 }

@@ -15,7 +15,7 @@ import {
 	refundPayment,
 	settleOrder,
 } from "./orders.model";
-import { PROVIDER_NAMES } from "./types";
+import { PROVIDER_NAMES, type WebhookEvent } from "./types";
 import { getProvider, listProviders } from "./providers";
 import { getEnv } from "#/shared/env";
 import { belkoinFor } from "#/modules/economy/rates.model";
@@ -341,7 +341,7 @@ export const paymentWebhook = new Elysia()
 		if (!provider || !provider.isConfigured()) return status(404, wrapError("PROVIDER_NOT_FOUND"));
 		if (!(await getProviderEnabled(params.provider))) return status(503, wrapError("PROVIDER_DISABLED"));
 
-		let event;
+		let event: WebhookEvent | null;
 
 		try {
 			event = await provider.verifyWebhook(ctx as Context);

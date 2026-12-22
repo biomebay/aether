@@ -9,7 +9,7 @@ import { sql, type Selectable } from "kysely";
 import { getProvider } from "./providers";
 import { registerGrantHandler } from "#/modules/economy/grant-jobs.model";
 import { recordOfferAcceptance, type InvoiceLegal } from "./legal.model";
-import { fromMinor, type PaymentProviderName, type PaymentStatus } from "./types";
+import { fromMinor, type Invoice, type PaymentProviderName, type PaymentStatus } from "./types";
 
 const db = general;
 
@@ -121,7 +121,7 @@ export async function createPaymentInvoice({
 		return [row];
 	});
 
-	let invoice;
+	let invoice: Invoice;
 
 	try {
 		invoice = await provider.createInvoice({

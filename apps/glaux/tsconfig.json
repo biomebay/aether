@@ -24,7 +24,7 @@
 		"noEmit": true,
 		"paths": {
 			"#/*": ["./src/*"],
-			"@repo/shared/*": ["../../pkgs/src/*"],
+			"@repo/shared/*": ["../../pkgs/shared/*"],
 			"@repo/core/*": ["../../pkgs/core/src/*"],
 			"@gen/*": ["../../pkgs/shared/.out/*"]
 		}

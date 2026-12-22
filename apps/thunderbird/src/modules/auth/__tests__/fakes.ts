@@ -54,6 +54,7 @@ class FakeConnection implements DatabaseConnection {
 
 	// The auth module never streams; a query that does is a test bug.
 	async *streamQuery<R>(): AsyncIterableIterator<QueryResult<R>> {
+		yield* [] as QueryResult<R>[];
 		throw new Error("streaming is not supported by the fake driver");
 	}
 

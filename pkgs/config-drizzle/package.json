@@ -5,6 +5,7 @@
 	"type": "module",
 	"license": "MIT",
 	"scripts": {
+		"type-check": "tsc --build",
 		"db:generate": "bun run ./scripts/generate.ts",
 		"db:migrate": "bun run ./scripts/migrate.ts",
 		"db:studio": "bun run ./scripts/studio.ts",

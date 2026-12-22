@@ -69,6 +69,11 @@ type Player = {
   currentServer: string;
 };
 
+export type PlayerStatus = Player & {
+  ping: number;
+  sessionDurationSeconds: number;
+};
+
 const SERVER_STATUS_KEY = buildRedisKey({
   name: "server-status:data",
   target: "internal",
@@ -100,18 +105,13 @@ export const createServerStatusService = ({
     async getPlayerStatusGlobal({
       nickname, panelUser, panelPassword
     }: { nickname: string } & WithPanelCredentials) {
-      type PlayerPayload = Player & {
-        ping: number;
-        sessionDurationSeconds: number;
-      };
-
       const result = await getPanelClient({ generalDb })
         .get(`player/${nickname}`, {
           headers: getAuthHeaderWithBtoa(panelUser, panelPassword),
           timeout: 1000,
           retry: 1
         })
-        .json<PlayerPayload>()
+        .json<PlayerStatus>()
         .catch(() => null);
 
       return result;

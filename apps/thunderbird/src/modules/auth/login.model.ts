@@ -425,7 +425,9 @@ export const session = {
 
     const pipeline = redisClient.multi();
 
-    tokens.forEach((token) => pipeline.del(auth.getSessionKey(token)));
+    tokens.forEach((token) => {
+      pipeline.del(auth.getSessionKey(token));
+    });
     pipeline.del(userSessionsKey);
 
     const result = await pipeline.exec();
@@ -574,7 +576,9 @@ export const sessions = {
 
     const pipeline = redisClient.multi();
 
-    tokensToDelete.forEach((token) => pipeline.del(auth.getSessionKey(token)));
+    tokensToDelete.forEach((token) => {
+      pipeline.del(auth.getSessionKey(token));
+    });
     pipeline.zrem(sessionsListKey, ...tokensToDelete);
 
     const deleteResult = await pipeline.exec();

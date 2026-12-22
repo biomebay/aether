@@ -3,10 +3,10 @@
 Introspects a live database with `kysely-codegen` and writes
 `pkgs/shared/.out/db/<name>/index.ts`, which is what `@gen/db/*` resolves to.
 
-- `.out` is git-ignored: never edit it by hand, regenerate it.
-- Docker builds do not type-check, so a stale `.out` will not fail CI. Run
-  `bun run type-check` after regenerating to catch code that still references
-  dropped tables or columns.
+- `.out` is the committed type baseline: never edit it by hand; regenerate it
+  after schema changes and commit the result.
+- Docker builds do not type-check; the `Verify` workflow runs `bun run type-check`
+  against the committed baseline to catch stale generated types.
 
 ## Interactive
 

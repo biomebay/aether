@@ -4,8 +4,9 @@ import { NATS_CONSUMERS, ORDER_MAX_DELIVER } from "#/shared/nats/cons";
 import { nakDelayMs, shouldDeadLetter } from "./retry";
 import { general } from "#/shared/database/general-db";
 import { serverStatusService } from "#/modules/server/status/index.model";
+import type { PlayerStatus } from "@repo/core/modules/status/index";
 import { getEnv } from "#/shared/env";
-import { jetstream } from "@nats-io/jetstream";
+import { jetstream, type PubAck } from "@nats-io/jetstream";
 import { safeJsonParse } from "@repo/shared/utils";
 import { appLogger } from "#/shared/constants/logger";
 
@@ -373,7 +374,7 @@ export async function resolveTargetServer(recipient?: string, fallback?: string)
  * write to an online player can be overwritten by CMI's cache.
  */
 export async function getOnlineServer(recipient: string): Promise<string | null> {
-  let status;
+  let status: PlayerStatus | null;
 
   try {
     status = await serverStatusService.getPlayerStatusGlobal({
@@ -410,7 +411,7 @@ export async function callServerCommand({ parent, value, meta }: CallServerComma
     // resolve the command before publish() returns.
     const waiter = shouldWait ? waitForCommand(wireMeta.commandId!) : null;
 
-    let pa;
+    let pa: PubAck;
 
     try {
       pa = await js.publish(

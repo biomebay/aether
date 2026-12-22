@@ -2,7 +2,7 @@ import Elysia, { t } from "elysia";
 import { validatePermission } from "#/lib/validators";
 import { wrapError } from "@repo/shared/lib/helpers";
 import { buildRouteSummary } from "#/lib/routes";
-import { refundOrder } from "./economy.model";
+import { refundOrder, type RefundResult } from "./economy.model";
 import { createAdminActivityLog } from "../private.model";
 import { withData, withError } from "#/shared/schemas";
 
@@ -14,7 +14,7 @@ const bodySchema = t.Object({
 export const economyRefund = new Elysia()
 	.use(validatePermission("economy.write"))
 	.post("/refund", async ({ body, nickname: actor, status }) => {
-		let refunded;
+		let refunded: RefundResult[] | null;
 
 		try {
 			refunded = await refundOrder({

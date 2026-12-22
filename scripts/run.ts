@@ -3,6 +3,10 @@ import { readdir } from "node:fs/promises";
 import concurrently from "concurrently";
 
 const [, , command] = process.argv;
+if (!command) {
+  console.error("usage: bun scripts/run.ts <package-script>");
+  process.exit(2);
+}
 
 const mapPrefix = (prefix: string) => (folders: string[]) => folders.map((folder) => `${prefix}/${folder}`);
 

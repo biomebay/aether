@@ -12,8 +12,12 @@ COPY apps/thunderbird/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 RUN --mount=type=secret,id=npm_token \
-  sh -c 'if [ -s /run/secrets/npm_token ]; then printf "@projectfasberry:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\nalways-auth=true\n" "$(cat /run/secrets/npm_token)" > /root/.npmrc; fi' \
-  && bun install --frozen-lockfile --ignore-scripts
+  trap 'rm -f /root/.npmrc' 0; \
+  if [ -s /run/secrets/npm_token ]; then \
+    printf "@projectfasberry:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\nalways-auth=true\n" \
+      "$(cat /run/secrets/npm_token)" > /root/.npmrc; \
+  fi; \
+  bun install --frozen-lockfile --ignore-scripts
 
 COPY apps/thunderbird ./apps/thunderbird
 COPY pkgs ./pkgs
@@ -37,8 +41,12 @@ WORKDIR /
 COPY --from=build --parents /package.json /bun.lock /apps/thunderbird/package.json /apps/workers/*/package.json /pkgs/*/package.json ./
 
 RUN --mount=type=secret,id=npm_token \
-  sh -c 'if [ -s /run/secrets/npm_token ]; then printf "@projectfasberry:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\nalways-auth=true\n" "$(cat /run/secrets/npm_token)" > /root/.npmrc; fi' \
-  && bun install --frozen-lockfile --production --ignore-scripts
+  trap 'rm -f /root/.npmrc' 0; \
+  if [ -s /run/secrets/npm_token ]; then \
+    printf "@projectfasberry:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\nalways-auth=true\n" \
+      "$(cat /run/secrets/npm_token)" > /root/.npmrc; \
+  fi; \
+  bun install --frozen-lockfile --production --ignore-scripts
 
 COPY --from=build /entrypoint.sh /entrypoint.sh
 COPY --from=build /apps/thunderbird/dist ./apps/thunderbird/dist

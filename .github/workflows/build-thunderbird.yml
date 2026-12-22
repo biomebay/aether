@@ -23,12 +23,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+
   build:
+    needs: verify
     runs-on: [self-hosted, linux, x64, fasberry]
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+
+      - name: Validate required configuration
+        env:
+          REGISTRY_HOST: ${{ vars.REGISTRY_HOST }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+          NODE_AUTH_TOKEN: ${{ secrets.NODE_AUTH_TOKEN }}
+          ALERT_URL: ${{ vars.ALERT_URL }}
+          ALERT_KEY: ${{ secrets.ALERT_KEY }}
+        run: |
+          for name in REGISTRY_HOST REGISTRY_USERNAME REGISTRY_PASSWORD NODE_AUTH_TOKEN ALERT_URL ALERT_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is required"
+              exit 1
+            fi
+          done
 
       - name: Resolve stage
         id: stage
@@ -38,7 +58,7 @@ jobs:
 
       - uses: docker/login-action@v3
         with:
-          registry: ${{ vars.REGISTRY_HOST || 'registry.fasberry.fun' }}
+          registry: ${{ vars.REGISTRY_HOST }}
           username: ${{ secrets.REGISTRY_USERNAME }}
           password: ${{ secrets.REGISTRY_PASSWORD }}
           logout: false
@@ -57,20 +77,19 @@ jobs:
           secrets: |
             npm_token=${{ secrets.NODE_AUTH_TOKEN }}
           tags: |
-            ${{ vars.REGISTRY_HOST || 'registry.fasberry.fun' }}/${{ steps.stage.outputs.stage }}/thunderbird:latest
-            ${{ vars.REGISTRY_HOST || 'registry.fasberry.fun' }}/${{ steps.stage.outputs.stage }}/thunderbird:sha-${{ github.sha }}
-          cache-from: type=registry,ref=${{ vars.REGISTRY_HOST || 'registry.fasberry.fun' }}/${{ steps.stage.outputs.stage }}/thunderbird:buildcache
-          cache-to: type=registry,ref=${{ vars.REGISTRY_HOST || 'registry.fasberry.fun' }}/${{ steps.stage.outputs.stage }}/thunderbird:buildcache,mode=max
+            ${{ vars.REGISTRY_HOST }}/${{ steps.stage.outputs.stage }}/thunderbird:latest
+            ${{ vars.REGISTRY_HOST }}/${{ steps.stage.outputs.stage }}/thunderbird:sha-${{ github.sha }}
+          cache-from: type=registry,ref=${{ vars.REGISTRY_HOST }}/${{ steps.stage.outputs.stage }}/thunderbird:buildcache
+          cache-to: type=registry,ref=${{ vars.REGISTRY_HOST }}/${{ steps.stage.outputs.stage }}/thunderbird:buildcache,mode=max
 
       - name: Notify glaux (Telegram + Gotify) about the pushed image
         continue-on-error: true
         env:
-          ALERT_URL: ${{ vars.ALERT_URL || 'https://panel.fasberry.fun/internal/alerts' }}
+          ALERT_URL: ${{ vars.ALERT_URL }}
           ALERT_KEY: ${{ secrets.ALERT_KEY }}
           STAGE: ${{ steps.stage.outputs.stage }}
           APP: thunderbird
         run: |
-          [ -n "$ALERT_KEY" ] || { echo "ALERT_KEY is not set; skipping"; exit 0; }
           TITLE="image pushed: ${STAGE}/${APP}"
           MESSAGE=$(printf 'image: %s/%s:latest\ncommit: %s\nby: %s\nrun: https://github.com/%s/actions/runs/%s' \
             "$STAGE" "$APP" "${GITHUB_SHA:0:7}" "$GITHUB_ACTOR" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")

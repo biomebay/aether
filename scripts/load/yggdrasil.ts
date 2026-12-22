@@ -60,17 +60,20 @@ if (accounts.length < CONCURRENCY) {
 
 const STEPS: Step[] = ["login", "ticket", "authenticate", "join", "hasJoined", "invalidate"];
 
-function fresh(): Samples {
-  return Object.fromEntries(STEPS.map((step) => [step, []])) as Samples;
-}
-
 function freshFailures(): Failures {
   return Object.fromEntries(
     STEPS.map((step) => [step, { rateLimited: 0, statuses: new Map<number | string, number>() }]),
   ) as Failures;
 }
 
-const samples = fresh();
+const samples: Samples = {
+  login: [],
+  ticket: [],
+  authenticate: [],
+  join: [],
+  hasJoined: [],
+  invalidate: [],
+};
 const failures = freshFailures();
 
 function record(step: Step, ms: number) {
@@ -136,6 +139,8 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 /** One full join cycle for one account. */
 async function virtualUser(index: number) {
   const account = accounts[index % accounts.length];
+  if (!account) return;
+
   const suffix = `${index}-${Math.random().toString(16).slice(2, 10)}`;
 
   const login = await call("login", "/auth/client/login", json(account));

@@ -28,7 +28,7 @@ deploy model live here; each service keeps its own details:
   production hosts to edit code or config; ship through CI. The operator may run
   `mc deploy` on `i-m` for a rollout.
 - **Do not edit generated files.** DB types in `pkgs/shared/.out` and the `dist`
-  build output are generated.
+  build output are generated; `.out` is committed as the type baseline.
 
 ## Layout
 
@@ -74,8 +74,8 @@ script and exit non-zero if any of them fails. Per-service commands (`dev`,
 ## Repo-wide gotchas
 
 - `pkgs/shared/.out` and `dist` are generated: never edit them by hand,
-  regenerate. `.out` is git-ignored, so a stale copy only shows up in a local
-  `type-check`.
+  regenerate. `.out` is committed so clean checkouts and CI can run
+  `type-check`; regenerate and commit it after a schema change.
 - OpenAPI is the contract: `GET /openapi/json`. Route `body`, `response` and
   `detail` are the source of truth; the contract snapshot syncs from the deployed spec.
   A route without them is an undocumented route.

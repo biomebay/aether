@@ -10,3 +10,13 @@ dist
 *.DS_Store
 
 data
+
+# Local secrets and repository-only metadata
+.env
+.env.*
+**/.env
+**/.env.*
+.npmrc
+**/.npmrc
+.github
+**/agent-docs
