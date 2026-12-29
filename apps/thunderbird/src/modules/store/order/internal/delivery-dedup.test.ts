@@ -3,6 +3,7 @@ import {
 	contextsCover,
 	effectCovers,
 	nodeCovers,
+	parseCmiUsermetaAddCommand,
 	parseContexts,
 	parseEffectSnapshot,
 	parseLuckPermsParentCommand,
@@ -120,12 +121,53 @@ describe("delivery effect resolution", () => {
 		expect(parseLuckPermsParentCommand("lp user Steve permission set vip true", "Steve")).toBeNull();
 	});
 
+	it("parses a CMI usermeta add command as a scoped entitlement", () => {
+		expect(parseCmiUsermetaAddCommand(
+			"cmi usermeta {recipient} add feet_firework 1",
+			"Steve",
+		)).toEqual(effect({
+			protocol: "cmi_usermeta",
+			permission: "cmi:usermeta:feet_firework",
+		}));
+	});
+
+	it("does not guess for CMI usermeta mutations that are not adds", () => {
+		expect(parseCmiUsermetaAddCommand("cmi usermeta Steve remove feet_firework", "Steve")).toBeNull();
+		expect(parseCmiUsermetaAddCommand("cmi usermeta Alex add feet_firework 1", "Steve")).toBeNull();
+		expect(parseCmiUsermetaAddCommand("cmi toast Steve hello", "Steve")).toBeNull();
+	});
+
+	it("resolves an explicit CMI effect command for duplicate checks", () => {
+		expect(resolveDeliveryEffect({
+			recipient: "Steve",
+			type: "cosmetic",
+			command: "cmi usermeta {recipient} add feet_portal 1",
+		})).toEqual(effect({
+			protocol: "cmi_usermeta",
+			permission: "cmi:usermeta:feet_portal",
+		}));
+	});
+
 	it("reads a persisted effect snapshot", () => {
 		expect(parseEffectSnapshot(JSON.stringify(effect({ server: "survival" })))).toEqual(
 			effect({ server: "survival" }),
 		);
+		expect(parseEffectSnapshot(JSON.stringify(effect({
+			protocol: "cmi_usermeta",
+			permission: "cmi:usermeta:feet_firework",
+		})))).toEqual(effect({
+			protocol: "cmi_usermeta",
+			permission: "cmi:usermeta:feet_firework",
+		}));
 		expect(parseEffectSnapshot(null)).toBeNull();
 		expect(parseEffectSnapshot({ permission: "" })).toBeNull();
+	});
+
+	it("does not cover a CMI entitlement with a LuckPerms permission", () => {
+		expect(effectCovers(
+			effect({ protocol: "cmi_usermeta", permission: "cmi:usermeta:feet_firework" }),
+			effect({ permission: "cmi:usermeta:feet_firework" }),
+		)).toBe(false);
 	});
 
 	it("skips only the duplicate lines of a multi-item order", () => {

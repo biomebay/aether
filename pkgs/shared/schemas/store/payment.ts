@@ -1,6 +1,9 @@
 import * as z from "zod";
 import type { JsonValue } from "@gen/db/general";
 
+export const GAMEPLAY_IMPACTS = ["none", "cosmetic", "advantage"] as const;
+export type GameplayImpact = (typeof GAMEPLAY_IMPACTS)[number];
+
 export const paymentFiatMethodSchema = z.enum(["card", "sbp"]);
 export const paymentTypeSchema = z.enum(["donate", "belkoin", "charism", "item", "event"]);
 export const paymentStatusSchema = z.enum(["created", "received", "captured", "cancelled", "failed"]);
@@ -36,7 +39,10 @@ export const orderDetailsSchema = z.object({
 
 export const createOrderSchema = orderDetailsSchema;
 
-export const STORE_TYPES = ["donate", "event"] as const;
+export const STORE_TYPES = ["donate", "event", "cosmetic", "kit"] as const;
+
+/** Current store is Bisquite-only; add a server scope when another server uses the store. */
+export const STORE_KIT_LIMIT = 16;
 
 export const editorFieldSchema = z
 	.object({})
@@ -101,6 +107,8 @@ export const storeItemSchema = z.object({
 	value: z.string().trim().min(1),
 	currency: z.string(),
 	price: z.number().int().nonnegative(),
+	gameplay_impact: z.enum(GAMEPLAY_IMPACTS),
+	sellable_for_fiat: z.boolean(),
 	content: editorFieldSchema,
 });
 

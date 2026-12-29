@@ -35,7 +35,9 @@ import {
 import {
 	applyDeliveryEffect,
 	checkEffectDuplicate,
+	recordDeliveryEntitlement,
 	removeDeliveryEffect,
+	removeDeliveryEntitlement,
 	withDeliveryLocks,
 } from "./delivery-dedup-db";
 
@@ -364,6 +366,13 @@ async function fulfill(
 					recipient: product.recipient,
 					fallbackServer: server,
 				});
+
+				if (effect?.protocol === "cmi_usermeta") {
+					await recordDeliveryEntitlement(product.recipient, effect, {
+						orderId,
+						childId: child?.id,
+					});
+				}
 			} else {
 				for (const task of createTasksForItem(product, { fallbackServer: server })) {
 					await task();
@@ -710,6 +719,11 @@ export async function revokeGameOrder(orderId: string): Promise<void> {
 				recipient: child.recipient,
 				fallbackServer: "bisquite",
 			});
+
+			const effect = parseEffectSnapshot(child.effect);
+			if (effect?.protocol === "cmi_usermeta") {
+				await removeDeliveryEntitlement(child.recipient, effect);
+			}
 
 			await markChildRevoked(child.id);
 		} catch (error) {

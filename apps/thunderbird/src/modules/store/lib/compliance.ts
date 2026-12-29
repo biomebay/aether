@@ -1,5 +1,11 @@
-export const GAMEPLAY_IMPACTS = ["none", "cosmetic", "advantage"] as const;
-export type GameplayImpact = typeof GAMEPLAY_IMPACTS[number];
+import {
+	GAMEPLAY_IMPACTS,
+	STORE_KIT_LIMIT,
+	STORE_TYPES,
+	type GameplayImpact,
+} from "@repo/shared/schemas/store/payment";
+
+export { GAMEPLAY_IMPACTS, STORE_KIT_LIMIT, STORE_TYPES, type GameplayImpact };
 
 export type FiatSellableItem = {
 	gameplayImpact: string;
@@ -14,4 +20,9 @@ export type FiatSellableItem = {
 export function isSellableForFiat(item: FiatSellableItem): boolean {
 	return item.sellableForFiat
 		&& (item.gameplayImpact === "none" || item.gameplayImpact === "cosmetic");
+}
+
+/** Current store has one server scope (Bisquite); make this server-aware later. */
+export function checkStoreKitLimit(currentKitCount: number): "STORE_KIT_LIMIT" | null {
+	return currentKitCount >= STORE_KIT_LIMIT ? "STORE_KIT_LIMIT" : null;
 }

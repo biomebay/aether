@@ -15,6 +15,65 @@ import {
 	type DeliveryProduct,
 } from "./delivery-dedup";
 
+type EntitlementAudit = {
+	orderId?: string;
+	childId?: number;
+};
+
+export async function hasDeliveryEntitlement(
+	recipient: string,
+	effect: DeliveryEffect,
+): Promise<boolean> {
+	if (effect.protocol !== "cmi_usermeta") return false;
+
+	const result = await sql<{ is_present: boolean }>`
+		select exists(
+			select 1
+			from store_entitlements
+			where recipient = ${recipient.toLowerCase()}
+				and entitlement = ${effect.permission}
+				and revoked_at is null
+		) as is_present
+	`.execute(general);
+
+	return Boolean(result.rows[0]?.is_present);
+}
+
+export async function recordDeliveryEntitlement(
+	recipient: string,
+	effect: DeliveryEffect,
+	audit: EntitlementAudit = {},
+): Promise<void> {
+	if (effect.protocol !== "cmi_usermeta") return;
+
+	await sql`
+		insert into store_entitlements (recipient, entitlement, protocol, order_id, child_id)
+		values (
+			${recipient.toLowerCase()},
+			${effect.permission},
+			${"cmi_usermeta"},
+			${audit.orderId ?? null},
+			${audit.childId ?? null}
+		)
+		on conflict do nothing
+	`.execute(general);
+}
+
+export async function removeDeliveryEntitlement(
+	recipient: string,
+	effect: DeliveryEffect,
+): Promise<void> {
+	if (effect.protocol !== "cmi_usermeta") return;
+
+	await sql`
+		update store_entitlements
+		set revoked_at = now()
+		where recipient = ${recipient.toLowerCase()}
+			and entitlement = ${effect.permission}
+			and revoked_at is null
+	`.execute(general);
+}
+
 const LOCK_PREFIX = "store:delivery-lock:";
 const LOCK_TTL_MS = 15_000;
 const LOCK_WAIT_MS = 3_000;
@@ -108,6 +167,14 @@ export async function checkEffectDuplicate(
 	recipient: string,
 	effect: DeliveryEffect,
 ): Promise<DeliveryCheck> {
+	if (effect.protocol === "cmi_usermeta") {
+		return {
+			effect,
+			duplicate: await hasDeliveryEntitlement(recipient, effect),
+			uuid: null,
+		};
+	}
+
 	const uuid = await findRecipientUuid(recipient);
 	if (!uuid) return { effect, duplicate: false, uuid: null };
 
@@ -149,7 +216,7 @@ export async function checkProductsDuplicates(
 		}
 
 		const uuid = uuids.get(recipientKey) ?? null;
-		const effectKey = `${recipientKey}:${effect.permission}`;
+		const effectKey = `${recipientKey}:${effect.protocol ?? "luckperms"}:${effect.permission}`;
 		const effectWasInOrder = priorEffects.get(effectKey)?.some((prior) => effectCovers(prior, effect)) ?? false;
 
 		// The same grant can appear twice in one cart. Treat the later line as
@@ -160,6 +227,15 @@ export async function checkProductsDuplicates(
 		}
 
 		priorEffects.set(effectKey, [...(priorEffects.get(effectKey) ?? []), effect]);
+
+		if (effect.protocol === "cmi_usermeta") {
+			result.set(index, {
+				effect,
+				duplicate: await hasDeliveryEntitlement(product.recipient, effect),
+				uuid: null,
+			});
+			continue;
+		}
 
 		if (!uuid) {
 			result.set(index, { effect, duplicate: false, uuid: null });

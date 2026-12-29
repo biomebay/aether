@@ -6,7 +6,10 @@ import { GAME_CURRENCIES, type GameCurrency } from "@repo/shared/schemas/store/p
  * `expiry` is epoch seconds, 0 means permanent. `contexts` never contains
  * `server` and `world`: LuckPerms stores those in separate columns.
  */
+export type DeliveryProtocol = "luckperms" | "cmi_usermeta";
+
 export type DeliveryEffect = {
+	protocol?: DeliveryProtocol;
 	permission: string;
 	value: boolean;
 	world: string;
@@ -106,6 +109,10 @@ export function contextsCover(
 }
 
 export function effectCovers(existing: DeliveryEffect, requested: DeliveryEffect): boolean {
+	if ((existing.protocol ?? "luckperms") !== (requested.protocol ?? "luckperms")) {
+		return false;
+	}
+
 	return nodeCovers({
 		...existing,
 		contexts: JSON.stringify(existing.contexts),
@@ -186,9 +193,36 @@ export function parseLuckPermsParentCommand(
 	};
 }
 
+export function parseCmiUsermetaAddCommand(
+	command: string,
+	recipient: string,
+): DeliveryEffect | null {
+	const tokens = renderTemplate(command, { recipient }).trim().replace(/^\//, "").split(/\s+/);
+
+	if (tokens.length < 5) return null;
+	if (tokens[0]?.toLowerCase() !== "cmi") return null;
+	if (tokens[1]?.toLowerCase() !== "usermeta") return null;
+	if (tokens[2]?.toLowerCase() !== recipient.toLowerCase()) return null;
+	if (tokens[3]?.toLowerCase() !== "add") return null;
+
+	const key = tokens[4];
+	if (!key || key.startsWith("{") || !/^[A-Za-z0-9_.:-]+$/.test(key)) return null;
+
+	return {
+		protocol: "cmi_usermeta",
+		permission: `cmi:usermeta:${key}`,
+		value: true,
+		world: GLOBAL_SCOPE,
+		server: GLOBAL_SCOPE,
+		contexts: {},
+		expiry: 0,
+	};
+}
+
 export function resolveDeliveryEffect(product: DeliveryProduct): DeliveryEffect | null {
 	if (product.command) {
-		return parseLuckPermsParentCommand(product.command, product.recipient);
+		return parseLuckPermsParentCommand(product.command, product.recipient)
+			?? parseCmiUsermetaAddCommand(product.command, product.recipient);
 	}
 
 	if (product.type === "donate" && product.value) {
@@ -223,6 +257,7 @@ export function parseEffectSnapshot(raw: unknown): DeliveryEffect | null {
 	if (typeof effect.permission !== "string" || effect.permission.length === 0) return null;
 
 	return {
+		...(effect.protocol === "cmi_usermeta" ? { protocol: "cmi_usermeta" as const } : {}),
 		permission: effect.permission,
 		value: effect.value ?? true,
 		world: normalizeScope(effect.world),
