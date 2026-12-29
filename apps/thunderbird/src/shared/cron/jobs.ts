@@ -261,6 +261,38 @@ export const CRON_JOBS = [
     lockTtlMs: 60 * 60_000
   }),
   defineJob({
+    name: "clean-old-login-events",
+    cron: "0 40 4 * * *",
+    callback: async () => {
+      const { cleanOldLoginEvents } = await import("#/modules/auth/login-events.model");
+      const removed = await cleanOldLoginEvents();
+
+      if (removed > 0) {
+        cronLogger.info(`Login events: removed ${removed} rows older than 90 days`);
+      }
+    },
+    immediately: false,
+    schedule: true,
+    allowIsDev: true,
+    lockTtlMs: 60 * 60_000
+  }),
+  defineJob({
+    name: "clean-old-auth-events",
+    cron: "0 45 4 * * *",
+    callback: async () => {
+      const { cleanOldAuthEvents } = await import("#/modules/auth/auth-events.model");
+      const removed = await cleanOldAuthEvents();
+
+      if (removed > 0) {
+        cronLogger.info(`Auth events: removed ${removed} rows older than 90 days`);
+      }
+    },
+    immediately: false,
+    schedule: true,
+    allowIsDev: true,
+    lockTtlMs: 60 * 60_000
+  }),
+  defineJob({
     name: "clean-old-activity",
     cron: "0 50 4 * * *",
     callback: async () => {

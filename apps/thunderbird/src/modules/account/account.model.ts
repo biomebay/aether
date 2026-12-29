@@ -11,6 +11,8 @@ import { tokenService } from "#/modules/yggdrasil/token.model";
 import { redisService } from "#/shared/redis/client";
 import { revokeGameSession } from "#/shared/services/game-session";
 import { type Static, t } from "elysia";
+import { recordAuthEvent } from "#/modules/auth/auth-events.model";
+import { sendAuthAlert } from "#/shared/services/auth-alert";
 
 type Base = {
 	nickname: string;
@@ -71,8 +73,9 @@ export async function changePassword({
 	currentPass,
 	newPass,
 	ip,
-}: Static<typeof changePasswordSchema> & { ip: string } & Base): Promise<{ ok: true } | { ok: false; error: ChangePasswordError }> {
-	if (!auth.validatePasswordSafe(newPass)) return { ok: false, error: "PASSWORD_IS_UNSAFE" };
+	userAgent,
+}: Static<typeof changePasswordSchema> & { ip: string; userAgent?: string | null } & Base): Promise<{ ok: true } | { ok: false; error: ChangePasswordError }> {
+	if (!(await auth.validatePassword(newPass))) return { ok: false, error: "PASSWORD_IS_UNSAFE" };
 
 	const account = await auth.getAccount(nickname);
 	if (!account) return { ok: false, error: "NOT_FOUND" };
@@ -86,11 +89,20 @@ export async function changePassword({
 		cost: 10,
 	});
 
-	await general
-		.updateTable("account_credentials")
-		.set({ password_hash: passHash, password_updated_at: new Date() })
-		.where("account_id", "=", account.id)
-		.execute();
+	await general.transaction().execute(async (trx) => {
+		await trx
+			.updateTable("account_credentials")
+			.set({ password_hash: passHash, password_updated_at: new Date() })
+			.where("account_id", "=", account.id)
+			.execute();
+
+		await trx
+			.updateTable("auth_trusted_devices")
+			.set({ revoked_at: new Date() })
+			.where("account_id", "=", account.id)
+			.where("revoked_at", "is", null)
+			.execute();
+	});
 
 	// A password change ends every existing credential: launcher/web sessions,
 	// the 24h game session and game tokens issued before it.
@@ -101,6 +113,23 @@ export async function changePassword({
 	authLogger.info(
 		`Password changed for ${account.nickname} (ip=${ip}); revoked ${revokedTokens} game token(s), ${revokedSessions} session(s)`,
 	);
+
+	await Promise.all([
+		recordAuthEvent({
+			nickname: account.nickname,
+			accountId: account.id,
+			event: "password_changed",
+			result: "success",
+			ip,
+			userAgent: userAgent ?? null,
+			metadata: { revokedSessions, revokedTokens },
+		}),
+		sendAuthAlert({
+			title: `Password changed: ${account.nickname}`,
+			message: `Password changed from ${ip}; ${revokedSessions} session(s) and ${revokedTokens} game token(s) revoked.`,
+			severity: "warning",
+		}),
+	]);
 
 	return { ok: true };
 }

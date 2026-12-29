@@ -4,6 +4,8 @@ import { tokenService } from "#/modules/yggdrasil/token.model";
 import { auth, authLogger } from "./auth.model";
 import { session } from "./login.model";
 import { generatePhraseWords, isValidPhrase, normalizePhrase } from "./recovery.phrase";
+import { recordAuthEvent } from "./auth-events.model";
+import { sendAuthAlert } from "#/shared/services/auth-alert";
 
 const PHRASE_WORDS = 12;
 const DUMMY_HASH = "$2b$10$1Pk3Hp5dHx0B45pPvSlDyu9FNpFN2U84l8LYcdkcVr/oZRtRg/05K";
@@ -96,8 +98,9 @@ export async function recoverAccount(input: {
   phrase: string;
   newPass: string;
   ip: string;
+  userAgent?: string | null;
 }): Promise<{ ok: true } | { ok: false; error: RecoveryError }> {
-  if (!auth.validatePasswordSafe(input.newPass)) return { ok: false, error: "PASSWORD_IS_UNSAFE" };
+  if (!(await auth.validatePassword(input.newPass))) return { ok: false, error: "PASSWORD_IS_UNSAFE" };
 
   const account = await auth.getAccount(input.nickname);
   const valid = await verifyPhraseHash(input.nickname, input.phrase);
@@ -108,31 +111,84 @@ export async function recoverAccount(input: {
     algorithm: "bcrypt",
     cost: 10,
   });
+  const normalizedPhrase = normalizePhrase(input.phrase);
 
-  await general.transaction().execute(async (trx) => {
-    await trx
-      .updateTable("account_credentials")
-      .set({ password_hash: passHash, password_updated_at: new Date() })
-      .where("account_id", "=", account.id)
-      .execute();
+  try {
+    await general.transaction().execute(async (trx) => {
+      // Lock and re-check the phrase inside the transaction: two parallel
+      // recovery requests for the same phrase must not both reset the password.
+      const row = await trx
+        .selectFrom("account_recovery")
+        .select(["phrase_hash", "used_at"])
+        .where("account_id", "=", account.id)
+        .forUpdate()
+        .executeTakeFirst();
 
-    await trx
-      .updateTable("account_recovery")
-      .set({ used_at: new Date(), updated_at: new Date() })
-      .where("account_id", "=", account.id)
-      .execute();
+      if (!row || row.used_at) throw new Error("RECOVERY_PHRASE_UNAVAILABLE");
 
-    await trx.deleteFrom("account_totp").where("account_id", "=", account.id).execute();
-    await trx.deleteFrom("account_backup_codes").where("account_id", "=", account.id).execute();
-  });
+      const verified = await Bun.password.verify(normalizedPhrase, row.phrase_hash).catch(() => false);
+      if (!verified) throw new Error("RECOVERY_PHRASE_UNAVAILABLE");
+
+      await trx
+        .updateTable("account_recovery")
+        .set({ used_at: new Date(), updated_at: new Date() })
+        .where("account_id", "=", account.id)
+        .where("used_at", "is", null)
+        .execute();
+
+      await trx
+        .updateTable("account_credentials")
+        .set({ password_hash: passHash, password_updated_at: new Date() })
+        .where("account_id", "=", account.id)
+        .execute();
+
+      await trx.deleteFrom("account_totp").where("account_id", "=", account.id).execute();
+      await trx.deleteFrom("account_backup_codes").where("account_id", "=", account.id).execute();
+      await trx
+        .updateTable("auth_trusted_devices")
+        .set({ revoked_at: new Date() })
+        .where("account_id", "=", account.id)
+        .where("revoked_at", "is", null)
+        .execute();
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "RECOVERY_PHRASE_UNAVAILABLE") {
+      return { ok: false, error: "RECOVERY_INVALID" };
+    }
+
+    throw error;
+  }
 
   await revokeGameSession(input.nickname).catch(() => undefined);
   const revokedTokens = await tokenService.revokeAccount(account.id);
   const revokedSessions = await session.deleteAll(input.nickname);
 
+
   authLogger.info(
     `Password recovered with a recovery phrase for ${account.nickname} (ip=${input.ip}); revoked ${revokedTokens} token(s), ${revokedSessions} session(s)`,
   );
+
+  await Promise.all([
+    recordAuthEvent({
+      nickname: account.nickname,
+      accountId: account.id,
+      event: "password_reset",
+      result: "success",
+      ip: input.ip,
+      userAgent: input.userAgent ?? null,
+      metadata: {
+        method: "recovery_phrase",
+        revokedSessions,
+        revokedTokens,
+        twoFactorCleared: true,
+      },
+    }),
+    sendAuthAlert({
+      title: `Password reset: ${account.nickname}`,
+      message: `Recovery phrase used from ${input.ip}; ${revokedSessions} session(s) and ${revokedTokens} game token(s) revoked.`,
+      severity: "warning",
+    }),
+  ]);
 
   return { ok: true };
 }

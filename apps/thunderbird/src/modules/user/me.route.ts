@@ -3,6 +3,8 @@ import dayjs from 'dayjs';
 import { defineOptionalUser } from "#/lib/define";
 import { validateBannedStatus } from "#/lib/validators";
 import { getPermissions, getMe } from "./me.model";
+import { isTwoFactorEnabled } from "#/modules/auth/two-factor.model";
+import { requiresStaffTwoFactor } from "#/modules/auth/staff-two-factor";
 import { withData } from "#/shared/schemas";
 import { skinsService } from "../../shared/services/skins";
 import { buildRouteSummary } from "#/lib/routes";
@@ -18,6 +20,7 @@ export type MePayload = {
       name: string;
     };
     permissions: string[];
+    requires_two_factor: boolean;
   };
   avatar: string;
 };
@@ -34,6 +37,7 @@ export const me = new Elysia()
     const { reg_date, login_date, role_id, role_name, ...base } = query;
 
     const permissions = await getPermissions(nickname, role_id);
+    const requiresTwoFactor = requiresStaffTwoFactor(permissions, await isTwoFactorEnabled(nickname));
     const loginDate = dayjs(Number(query.login_date)).toDate();
     const regDate = dayjs(Number(query.reg_date)).toDate()
 
@@ -44,7 +48,8 @@ export const me = new Elysia()
         id: role_id,
         name: role_name
       },
-      permissions: [...permissions]
+      permissions: [...permissions],
+      requires_two_factor: requiresTwoFactor,
     }
 
     const avatar = await skinsService.player.getAvatar(base.nickname);
@@ -69,7 +74,8 @@ export const me = new Elysia()
               id: t.Number(),
               name: t.String()
             }),
-            permissions: t.Array(t.String())
+            permissions: t.Array(t.String()),
+            requires_two_factor: t.Boolean()
           }),
           avatar: t.String()
         })

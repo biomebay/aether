@@ -2,7 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 
 mock.module("#/shared/database/general-db", () => ({ general: {} }));
 mock.module("./auth.model", () => ({
-	auth: { validatePasswordSafe: () => true },
+	auth: { validatePassword: async () => true, validatePasswordSafe: () => true },
 	authLogger: { child: () => ({ info: () => {}, error: () => {} }) },
 }));
 mock.module("./register.model", () => ({

@@ -4,6 +4,7 @@ import { isProduction } from "#/shared/env"
 
 const FALLBACK_DOMAIN = "127.0.0.1";
 export const SESSION_KEY = "session";
+export const TRUSTED_DEVICE_COOKIE = "trusted_device";
 
 export function getClientDomain() {
   if (!isProduction) return FALLBACK_DOMAIN;

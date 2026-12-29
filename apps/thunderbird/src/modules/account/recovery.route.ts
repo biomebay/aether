@@ -4,6 +4,8 @@ import { withData, withError } from "#/shared/schemas";
 import { buildRouteSummary } from "#/lib/routes";
 import { wrapError } from "@repo/shared/lib/helpers";
 import { allowRequest } from "#/shared/services/rate-limit";
+import { ipPlugin } from "#/lib/plugins";
+import { recordAuthEvent } from "#/modules/auth/auth-events.model";
 import { auth } from "#/modules/auth/auth.model";
 import { isTwoFactorEnabled, verifySecondFactor } from "#/modules/auth/two-factor.model";
 import { createRecoveryPhrase, getRecoveryStatus } from "#/modules/auth/recovery.model";
@@ -19,6 +21,7 @@ const statusSchema = t.Object({
  * endpoint that returns existing words, only a rotation that replaces them.
  */
 export const accountRecovery = new Elysia()
+  .use(ipPlugin())
   .use(defineRequiredSession())
   .group("/recovery", (app) => app
     .get("/", async ({ nickname }) => {
@@ -29,7 +32,7 @@ export const accountRecovery = new Elysia()
       },
       detail: { summary: buildRouteSummary("Get the recovery phrase status") },
     })
-    .post("/", async ({ nickname, body: { password, code }, status }) => {
+    .post("/", async ({ nickname, body: { password, code }, status, ip, headers }) => {
       if (!(await allowRequest("recovery:create", nickname.toLowerCase(), 5, 15 * 60))) {
         return status(429, wrapError("TOO_MANY_REQUESTS"));
       }
@@ -48,6 +51,16 @@ export const accountRecovery = new Elysia()
 
       const words = await createRecoveryPhrase(nickname);
       if (!words) return status(404, wrapError("NOT_FOUND"));
+
+      await recordAuthEvent({
+        nickname: account.nickname,
+        accountId: account.id,
+        event: "recovery_phrase_created",
+        result: "success",
+        ip,
+        userAgent: headers["user-agent"] ?? null,
+        metadata: { rotated: true },
+      });
 
       return { data: { words } };
     }, {

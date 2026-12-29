@@ -12,6 +12,8 @@ import { isError } from "@repo/shared/utils";
 import { wrapError } from "@repo/shared/lib/helpers"
 import { DateTime } from "#/helpers/typebox";
 import { getLoginHistory } from "./login-events.model";
+import { recordAuthEvent } from "./auth-events.model";
+import { ipPlugin } from "#/lib/plugins";
 
 const SESSION_ERRORS_MAP = {
   INSUFFICIENT_PERMISSION_BY_TIME: 400,
@@ -36,6 +38,7 @@ function defineError(e: Error | unknown, status: SelectiveStatus<any>) {
 }
 
 export const session = new Elysia()
+  .use(ipPlugin())
   .use(defineRequiredSession())
   .group("/session", app => app
     .get("/list", async ({ nickname }) => {
@@ -81,9 +84,17 @@ export const session = new Elysia()
         summary: buildRouteSummary("Get login history"),
       },
     })
-    .delete("/all", async ({ session: sessionToken, nickname, status }) => {
+    .delete("/all", async ({ session: sessionToken, nickname, status, ip, headers }) => {
       try {
-        await sessions.delete({ nickname, sessionToken });
+        const revoked = await sessions.delete({ nickname, sessionToken });
+        await recordAuthEvent({
+          nickname,
+          event: "sessions_revoked",
+          result: "success",
+          ip,
+          userAgent: headers["user-agent"] ?? null,
+          metadata: { scope: "others", revoked },
+        });
         return { data: "OK" };
       } catch (e) {
         defineError(e, status);
@@ -98,9 +109,17 @@ export const session = new Elysia()
         summary: buildRouteSummary("Delete all sessions"),
       },
     })
-    .delete("/:id", async ({ params: { id }, nickname, session: sessionToken, status }) => {
+    .delete("/:id", async ({ params: { id }, nickname, session: sessionToken, status, ip, headers }) => {
       try {
-        await sessions.deleteById({ nickname, targetId: id, sessionToken });
+        const revoked = await sessions.deleteById({ nickname, targetId: id, sessionToken });
+        await recordAuthEvent({
+          nickname,
+          event: "session_revoked",
+          result: revoked ? "success" : "failure",
+          ip,
+          userAgent: headers["user-agent"] ?? null,
+          metadata: { sessionId: id, revoked },
+        });
         return { data: "OK" };
       } catch (e) {
         defineError(e, status);

@@ -5,10 +5,11 @@ import { createError, withShared } from "#/helpers/error";
 import { auth, authLogger } from "./auth.model";
 import { createAccountRows, offlineUuid, register } from "./register.model";
 import { REFERRALS_PER_WINDOW, toReferralStats, type ReferralStats } from "./referrals-stats";
+import { recordAuthEvent } from "./auth-events.model";
 
 /**
  * Invites and referrals share one table and one link format:
- * `https://app.fasberry.fun/auth?callback_query=<token>`. The token is stored
+ * `https://app.biomebay.gg/auth?callback_query=<token>`. The token is stored
  * as a sha256 hash and is single-use, so a leaked database cannot mint links.
  *
  * Invite: an admin reserves the nickname, the player only sets a password.
@@ -56,7 +57,7 @@ function isUniqueViolation(error: unknown): error is { code: string; constraint?
 
 /** Credentials are stored hashed exactly like the password registration route. */
 export async function hashLinkPassword(password: string) {
-	if (!auth.validatePasswordSafe(password)) throw linkError.raise("PASSWORD_IS_UNSAFE");
+	if (!(await auth.validatePassword(password))) throw linkError.raise("PASSWORD_IS_UNSAFE");
 
 	return Bun.password.hash(password, { algorithm: "bcrypt", cost: 10 });
 }
@@ -175,10 +176,12 @@ export async function acceptInvite({
 	token,
 	password,
 	ip,
+	userAgent,
 }: {
 	token: string;
 	password: string;
 	ip?: string | null;
+	userAgent?: string | null;
 }): Promise<{ nickname: string }> {
 	const link = await findLink(token, "invite");
 
@@ -235,6 +238,14 @@ export async function acceptInvite({
 	register.runPostRegistrationEffects({ nickname, uuid: offlineUuid(nickname) });
 	linkLogger.info(`invite accepted for ${nickname}`);
 
+	await recordAuthEvent({
+		nickname: result.nickname,
+		event: "invite_accepted",
+		result: "success",
+		ip: ip ?? null,
+		userAgent: userAgent ?? null,
+	});
+
 	return result;
 }
 
@@ -245,6 +256,7 @@ export async function acceptReferral({
 	password,
 	ip,
 	visitorId,
+	userAgent,
 }: {
 	token: string;
 	nickname: string;
@@ -252,6 +264,7 @@ export async function acceptReferral({
 	ip?: string | null;
 	/** FingerprintJS id from the client; one device may accept one referral. */
 	visitorId?: string | null;
+	userAgent?: string | null;
 }): Promise<{ nickname: string }> {
 	const link = await findLink(token, "referral");
 
@@ -358,6 +371,15 @@ export async function acceptReferral({
 
 	register.runPostRegistrationEffects({ nickname, uuid: result.uuid });
 	linkLogger.info(`referral accepted: ${nickname} by ${referrer}`);
+
+	await recordAuthEvent({
+		nickname: result.nickname,
+		event: "referral_accepted",
+		result: "success",
+		ip: ip ?? null,
+		userAgent: userAgent ?? null,
+		metadata: { referrer },
+	});
 
 	return { nickname: result.nickname };
 }

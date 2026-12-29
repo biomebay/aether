@@ -42,7 +42,7 @@ server-side checks remain the anti-cheat layer.
    and signature. The API verifies the device is active and the signature is
    valid and fresh, then stores a ticket record with `deviceId` and
    `publicKey`.
-4. Client connects to `<server>.<ticket>.play.fasberry.fun`.
+4. Client connects to `<server>.<ticket>.play.biomebay.gg`.
 5. Gate `PreLoginEvent`: parse the virtual host, call
    `POST /launcher/session/verify`; receive `nickname`, `server`, `deviceId`,
    `publicKey`. Cast `InboundConnection` to `LoginPhaseConnection` and send a
@@ -51,8 +51,10 @@ server-side checks remain the anti-cheat layer.
    sent before the pre-login event finishes and flushes them afterwards, so a
    blocking wait would only time out.
 6. Mod receives the login query, reads the per-launch signer endpoint and token
-   from the environment, calls the launcher, gets the Ed25519 signature over
-   `biomebay-attest-v1|<nonce>|<nickname>|<server>|<deviceId>`, and returns it.
+   from the environment, collects the path-loaded mod jars and their SHA-256
+   digests, and asks the launcher to sign the v2 payload. The signature covers
+   `biomebay-attest-v2|<nonce>|<nickname>|<server>|<deviceId>|<loader>|<modsDigest>`.
+   The mod returns `{ v: 2, signature, loader, modsDigest, mods }`.
 7. Velocity holds the login until the login plugin response is read; the gate
    stores the verdict in the ticket handoff and `LoginEvent` denies the player
    when attestation failed (or never happened). A client that never answers is
@@ -60,12 +62,49 @@ server-side checks remain the anti-cheat layer.
 8. The launcher stops the signer when the game process exits. The title-screen
    Play button asks the launcher for a fresh ticket through the same local
    endpoint, then connects to the returned ticket host.
-9. The client mod also reconnects automatically after a kick or a proxy/backend
-   restart: on the disconnect screen it asks the signer for a fresh ticket on a
-   background thread and connects again (three attempts, with backoff). A
-   revoked session or an unapproved device is terminal: the mod shows a reason,
-   opens the launcher, and the gate reports `DEVICE_*`/session errors with a
-   dedicated message.
+ 9. The client mod also reconnects automatically after a kick or a proxy/backend
+    restart: on the disconnect screen it asks the signer for a fresh ticket on a
+    background thread and connects again (three attempts, with backoff). A
+    revoked session or an unapproved device is terminal: the mod shows a reason,
+    opens the launcher, and the gate reports `DEVICE_*`/session errors with a
+    dedicated message.
+
+## Mod-list attestation
+
+- `biomebay-client` collects every `PATH`-origin Fabric mod container whose root
+  path is a jar, hashes the jar with SHA-256, lower-cases ids and sorts entries
+  by `id` then `sha256`. Built-in containers (`minecraft`, `java`,
+  `fabricloader`) and nested containers are skipped; the containing top-level
+  jar represents them.
+- The launcher signer normalizes the same list, computes
+  `modsDigest = SHA-256("id1:sha256_1\nid2:sha256_2\n")` (empty input is the
+  SHA-256 of the empty string), and signs the v2 canonical string above. The
+  response JSON carries the loader, digest and sorted mod entries. A legacy
+  client mod that omits `mods` still gets a v1 signature; a v2 client requires a
+  new launcher because the loader comes from the launch runtime.
+- The gate recomputes the digest from the received entries, checks it matches
+  `modsDigest`, and verifies the Ed25519 signature over v2. The v1 raw-signature
+  format remains accepted for older clients but has no mod list.
+- Policy after a valid attestation is configured in
+  `biomebay-gate.properties`:
+  - `modlist-mode=off|flag|kick` (default `off`). `flag` logs a warning and lets
+    the player in; `kick` rejects with the mod-list message. It only runs while
+    `attestation` is not `off`; with `attestation=log` a `kick` violation is
+    still enforced.
+  - `modlist-loaders=fabric` — allowed runtime loader names.
+  - `modlist-required=biomebay-client` — mod ids every attested client must
+    report.
+  - `modlist-allowlist=id=sha256,...` — allowed jar hashes; repeat an id for
+    multiple game versions. Invalid entries are ignored with a warning.
+  - `modlist-bypass=NickName,...` — staff/dev nicknames that skip only the
+    mod-list policy; the cryptographic device challenge still runs.
+- A violation is reported with the offending id (unknown mod, unexpected
+  sha256, wrong loader, legacy payload or missing required mod). This is policy,
+  not DRM: a patched client can lie to the signer, so it never replaces GrimAC.
+- Keep the client mod versioned and shipped through `/static/manifest`: the
+  jar version in `fabric.mod.json` must match the published `biomebay-client-*`
+  file in both `base` bundles, and the allowlist must include every stock jar
+  hash for each client version.
 
 ## Launcher
 
@@ -145,9 +184,12 @@ Endpoints:
 - The mod declares `fabric-api` in `fabric.mod.json`; the launcher base bundle
   ships 0.92.12 for 1.20.1 and 0.97.3 for 1.20.4.
 - The handler calls the launcher signer from `BIOMEBAY_ATTEST_URL` with the
-  token and returns the signature. It never stores the key.
+  token, the nonce, the server and the collected mod list (`ModAttestation.kt`);
+  the signer returns the v2 signature, loader and mod-list digest. The handler
+  returns the v2 JSON payload (or the raw v1 signature when talking to an older
+  signer) and never stores the key.
 - The title-screen Play button asks the launcher ticket endpoint for a fresh
-  host and connects there instead of `play.fasberry.fun`.
+  host and connects there instead of `play.biomebay.gg`.
 - Builds must support 1.20.1 and 1.20.4 runtimes used by the launcher. Verify
   the Fabric API version and the intermediary names per version.
 - No Gradle: `build.sh` and the compile-time stubs stay, the runtime dependency
@@ -166,28 +208,34 @@ Endpoints:
 5. Done: public builds are Windows-only (`n0` is no longer the build host; CI
    runs on `windows-latest`).
 
-## Deployment env
+ ## Deployment env
 
-Host-only, not in the repo:
+ Host-only, not in the repo:
 
-- `/opt/main/env/prod/thunderbird.env`: `GATE_SECRET` (must match the proxy
-  plugin) and `ATTESTATION_REQUIRED=true` (refuse tickets without a device).
-  Without the flag the API still issues device-less tickets, and the gate then
-  rejects them under `attestation=enforce`.
-- `/opt/main/data/proxy/plugins/biomebay-gate/biomebay-gate.properties`
-  (mode 600): `attestation=enforce`; `gate-secret` is the same value when the
-  proxy has no `GATE_SECRET` in its environment (`environment:` in the proxy
-  compose has no env file today).
-- A missing `GATE_SECRET` on the API side disables
-  `/launcher/session/verify` (503), so the gate rejects every ticket.
+ - `/opt/main/env/prod/thunderbird.env`: `GATE_SECRET` (must match the proxy
+   plugin) and `ATTESTATION_REQUIRED=true` (refuse tickets without a device).
+   Without the flag the API still issues device-less tickets, and the gate then
+   rejects them under `attestation=enforce`.
+ - `/opt/main/data/proxy/plugins/biomebay-gate/biomebay-gate.properties`
+   (mode 600): `attestation=enforce`; `gate-secret` is the same value when the
+   proxy has no `GATE_SECRET` in its environment (`environment:` in the proxy
+   compose has no env file today). Mod-list rollout uses
+   `modlist-mode=flag` first (collect logs against the published stock hashes),
+   then `modlist-mode=kick`; `modlist-bypass` is for staff development only.
+ - A missing `GATE_SECRET` on the API side disables
+   `/launcher/session/verify` (503), so the gate rejects every ticket.
 
-## Limits
+ ## Limits
 
-- Credential Manager is per user, not per application. A same-user process can
-  read the credential or the signer token if it can inspect processes.
-- A modified client launched by the official launcher can ask the signer for a
-  signature. Attestation proves launcher provenance, not client integrity.
-- Key loss: the launcher re-enrolls with a new device id when the stored key no
-  longer matches the API; the replacement stays `pending` until approved.
-- Revocation invalidates new tickets immediately and in-flight tickets at verify
-  time; the launcher's device UI links to the panel for approval.
+ - Credential Manager is per user, not per application. A same-user process can
+   read the credential or the signer token if it can inspect processes.
+ - A modified client launched by the official launcher can ask the signer for a
+   signature. Attestation proves launcher provenance, not client integrity.
+ - The client computes the mod list and hashes locally; a patched client can
+   report an allowlisted list while loading extra or modified code. Mod-list
+   enforcement is a policy signal for moderation and never DRM or full
+   anticheat; GrimAC remains the server-side detection layer.
+ - Key loss: the launcher re-enrolls with a new device id when the stored key no
+   longer matches the API; the replacement stays `pending` until approved.
+ - Revocation invalidates new tickets immediately and in-flight tickets at verify
+   time; the launcher's device UI links to the panel for approval.

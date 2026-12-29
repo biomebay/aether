@@ -3,7 +3,8 @@ import { buildRouteSummary } from "#/lib/routes";
 import { cookie } from "#/lib/cookies";
 import { auth } from "./auth.model";
 import { wrapError } from "@repo/shared/lib/helpers"
-import { getClientDomain, SESSION_KEY } from "#/modules/auth/cookie";
+import { getClientDomain, SESSION_KEY, TRUSTED_DEVICE_COOKIE } from "#/modules/auth/cookie";
+import { trustedDevice } from "./trusted-device.model";
 import { botValidator, validateAuthStatus } from "#/lib/validators";
 import { withData, withError } from "#/shared/schemas";
 import { authSchema } from "@repo/shared/schemas/auth";
@@ -17,6 +18,9 @@ import type { Subscription } from "@nats-io/nats-core";
 import type { QREventsPayload, QREventsEvent, QRValidateTokenPayload } from "@repo/shared/types/entities/auth";
 import { isProduction } from "#/shared/env";
 import { allowRequest, LIMITS } from "#/shared/services/rate-limit";
+import { clearThrottle, getThrottleRetryAfter, loginThrottle } from "#/shared/services/auth-throttle";
+import { recordAuthFailure } from "./auth-failure";
+import { recordAuthEvent } from "./auth-events.model";
 import { nanoid } from "nanoid";
 import {
 	consumeTwoFactorChallenge,
@@ -35,28 +39,69 @@ const withPassword = new Elysia()
       return status(429, wrapError("TOO_MANY_REQUESTS"));
     }
 
+    const targets = loginThrottle(ip, nickname);
+    if ((await getThrottleRetryAfter(targets)) > 0) {
+      return status(429, wrapError("TOO_MANY_REQUESTS"));
+    }
+
     const account = await auth.getAccount(nickname);
+    const failLogin = async (reason: "unknown_account" | "invalid_password", accountId: number | null) => {
+      await recordAuthFailure({
+        event: "login_failed",
+        nickname,
+        accountId,
+        ip,
+        userAgent: userAgentStr ?? null,
+        targets,
+        lockoutContext: "web login",
+        metadata: { client: "web", reason },
+      });
+    };
 
     // Unknown account and wrong password answer the same code; the dummy verify
     // keeps the timing similar so the response cannot enumerate nicknames.
     if (!account) {
       await Bun.password.verify(password, "$2b$10$1Pk3Hp5dHx0B45pPvSlDyu9FNpFN2U84l8LYcdkcVr/oZRtRg/05K").catch(() => false);
+      await failLogin("unknown_account", null);
 
       throw status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
     }
 
     const passIsValid = await Bun.password.verify(password, account.hash);
-    if (!passIsValid) throw status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
+    if (!passIsValid) {
+      await failLogin("invalid_password", account.id);
+      throw status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
+    }
+
+    await clearThrottle(targets);
 
     if (await isTwoFactorEnabled(account.nickname)) {
-      const challenge = await createTwoFactorChallenge({
+      const trusted = await trustedDevice.verify({
         nickname: account.nickname,
-        ip,
-        ua: userAgentStr ?? "",
+        token: ctx.cookie[TRUSTED_DEVICE_COOKIE]?.value as string | undefined,
         client: "web",
       });
 
-      return { data: { requires_2fa: true as const, challenge } };
+      if (!trusted) {
+        const challenge = await createTwoFactorChallenge({
+          nickname: account.nickname,
+          ip,
+          ua: userAgentStr ?? "",
+          client: "web",
+        });
+
+        await recordAuthEvent({
+          nickname: account.nickname,
+          accountId: account.id,
+          event: "login_challenge",
+          result: "success",
+          ip,
+          userAgent: userAgentStr ?? null,
+          metadata: { client: "web", twoFactor: true },
+        });
+
+        return { data: { requires_2fa: true as const, challenge } };
+      }
     }
 
     const { expires_at: expires, token } = await session.create({
@@ -110,7 +155,11 @@ const withTwoFactor = new Elysia()
   .use(ipPlugin())
   .use(validateAuthStatus())
   .resolve(({ headers }) => ({ ua: headers["user-agent"] }))
-  .post("/2fa", async ({ status, body: { challenge, code }, ip, ua: userAgentStr, ...ctx }) => {
+  .post("/2fa", async ({ status, body: { challenge, code, remember_device }, ip, ua: userAgentStr, ...ctx }) => {
+    if (!(await allowRequest("2fa-verify:ip", ip, 10, 5 * 60))) {
+      return status(429, wrapError("TOO_MANY_REQUESTS"));
+    }
+
     const context = await consumeTwoFactorChallenge(challenge, code, "web");
 
     if (!context || context.client !== "web") {
@@ -134,15 +183,42 @@ const withTwoFactor = new Elysia()
       domain: getClientDomain(),
     });
 
+    if (remember_device) {
+      const device = await trustedDevice.create({
+        nickname: identity.nickname,
+        client: "web",
+        ip: context.ip || ip,
+        userAgent: context.ua || userAgentStr,
+      });
+
+      if (device) {
+        cookie.set({
+          cookies: ctx.cookie,
+          key: TRUSTED_DEVICE_COOKIE,
+          expires: device.expiresAt,
+          value: device.token,
+          domain: getClientDomain(),
+        });
+      }
+    } else if (ctx.cookie[TRUSTED_DEVICE_COOKIE]?.value) {
+      cookie.unset({
+        cookies: ctx.cookie,
+        key: TRUSTED_DEVICE_COOKIE,
+        domain: getClientDomain(),
+      });
+    }
+
     return { data: { nickname: identity.nickname, uuid: identity.uuid } };
   }, {
     body: t.Object({
       challenge: t.String({ minLength: 16, maxLength: 128 }),
       code: t.String({ minLength: 6, maxLength: 20 }),
+      remember_device: t.Optional(t.Boolean()),
     }),
     response: {
       200: withData(t.Object({ nickname: t.String(), uuid: t.String() })),
       400: withError(t.UnionEnum(["TWO_FACTOR_INVALID"])),
+      429: withError(t.UnionEnum(["TOO_MANY_REQUESTS"])),
     },
     detail: {
       summary: buildRouteSummary("Complete two-factor login"),

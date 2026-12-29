@@ -18,6 +18,8 @@ import { isBannedNickname } from "#/shared/database/roles";
 import { safeJsonParse } from "#/utils";
 import { getOption } from "#/shared/constants/options";
 import type { Permission } from "#/shared/constants/permissions";
+import { isTwoFactorEnabled } from "#/modules/auth/two-factor.model";
+import { requiresStaffTwoFactor } from "#/modules/auth/staff-two-factor";
 import bearer from "@elysia/bearer";
 
 type ValidatePermission<T extends boolean> = T extends true
@@ -70,6 +72,10 @@ export const validatePermission = <T extends boolean = false>(
         throw status(400, "PERMISSION_DENIED");
       }
 
+      if (requiresStaffTwoFactor(perms, await isTwoFactorEnabled(nickname))) {
+        throw status(403, "TWO_FACTOR_REQUIRED");
+      }
+
       return { as: "internal", role, permission, nickname } as ValidatePermission<T>;
     }
 
@@ -95,6 +101,10 @@ export const validateAnyPermission = (permissions: Permission[]) => new Elysia()
     const perms = await getPermissions(nickname, role.id);
     if (!permissions.some((permission) => perms.has(permission))) {
       throw status(400, "PERMISSION_DENIED");
+    }
+
+    if (requiresStaffTwoFactor(perms, await isTwoFactorEnabled(nickname))) {
+      throw status(403, "TWO_FACTOR_REQUIRED");
     }
 
     return { nickname, permission: permissions.find((permission) => perms.has(permission))! };

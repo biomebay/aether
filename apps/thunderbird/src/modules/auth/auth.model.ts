@@ -5,6 +5,7 @@ import { reloadInternalFiles, textSets } from "#/shared/minio/utils";
 import { minioService } from "#/shared/services/minio";
 import type { UserSessionPayload } from "./login.model";
 import { safeJsonParse } from "#/utils";
+import { isPasswordBreached } from "#/shared/services/breached-password";
 
 export const authLogger = logger.child({ name: "auth" });
 
@@ -76,6 +77,12 @@ export const auth = {
 		const payload = await this.getSessionPayload(token);
 
 		return payload?.nickname ?? null;
+	},
+	/** Local unsafe-password list plus HIBP k-anonymity. Fail-open on HIBP outage. */
+	async validatePassword(pwd: string): Promise<boolean> {
+		if (!this.validatePasswordSafe(pwd)) return false;
+
+		return !(await isPasswordBreached(pwd));
 	},
 	validatePasswordSafe(pwd: string): boolean {
 		const unsafePasswords = textSets["unsafe_passwords.txt"];

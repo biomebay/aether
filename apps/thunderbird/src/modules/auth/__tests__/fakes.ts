@@ -26,11 +26,79 @@ export type FakeAccount = {
 	password_hash: string | null;
 };
 
+export type FakeTrustedDevice = {
+	id: string;
+	account_id: number;
+	token_hash: string;
+	client: string;
+	ip: string | null;
+	user_agent: string | null;
+	expires_at: Date;
+	revoked_at: Date | null;
+	last_used_at: Date | null;
+};
+
+export type FakeTotp = {
+	account_id: number;
+	secret: string;
+	confirmed_at: Date | null;
+	last_used_step: number | null;
+};
+
+export type FakeBackupCode = {
+	id: number;
+	account_id: number;
+	code_hash: string;
+	used_at: Date | null;
+	created_at: Date;
+};
+
+export type FakeRecovery = {
+	account_id: number;
+	phrase_hash: string;
+	created_at: Date;
+	updated_at: Date;
+	used_at: Date | null;
+};
+
+export type FakeSecurityEvent = {
+	id: number;
+	account_id: number | null;
+	nickname: string;
+	event: string;
+	result: string;
+	ip: string | null;
+	user_agent: string | null;
+	metadata: unknown;
+	created_at: Date;
+	read_at: Date | null;
+};
+
+export type FakeLoginEvent = {
+	id: number;
+	nickname: string;
+	ip: string;
+	browser: string;
+	os: string;
+	platform: string;
+	client: string;
+	device_key: string;
+	new_device: boolean;
+	created_at: Date;
+	read_at: Date | null;
+};
+
 export type FakeDatabaseState = {
 	accounts: FakeAccount[];
+	securityEvents: FakeSecurityEvent[];
+	loginEvents: FakeLoginEvent[];
 	players: { nickname: string; uuid: string; created_at: Date }[];
 	findout: { nickname: string; value: string }[];
 	referrals: { referrer: string; referral: string }[];
+	trustedDevices: FakeTrustedDevice[];
+	accountTotp: FakeTotp[];
+	accountBackupCodes: FakeBackupCode[];
+	accountRecovery: FakeRecovery[];
 	options: Map<string, boolean>;
 };
 
@@ -49,6 +117,9 @@ class FakeConnection implements DatabaseConnection {
 		const updated = this.update(sql, params);
 		if (updated) return { rows: updated as R[], numAffectedRows: 1n };
 
+		const deleted = this.delete(sql, params);
+		if (deleted !== null) return { rows: deleted as R[], numAffectedRows: BigInt(deleted.length) };
+
 		return { rows: this.select(sql, params) as R[] };
 	}
 
@@ -63,6 +134,50 @@ class FakeConnection implements DatabaseConnection {
 		if (!table) return null;
 
 		switch (table) {
+			case "account_totp": {
+				const accountId = Number(params[0]);
+				const secret = String(params[1]);
+				const existing = this.state.accountTotp.find((row) => row.account_id === accountId);
+				if (existing) {
+					existing.secret = String(params[2] ?? secret);
+					existing.confirmed_at = null;
+					existing.last_used_step = null;
+				} else {
+					this.state.accountTotp.push({ account_id: accountId, secret, confirmed_at: null, last_used_step: null });
+				}
+				return [];
+			}
+			case "account_backup_codes": {
+				for (let index = 0; index + 1 < params.length; index += 2) {
+					this.state.accountBackupCodes.push({
+						id: this.state.accountBackupCodes.length + 1,
+						account_id: Number(params[index]),
+						code_hash: String(params[index + 1]),
+						used_at: null,
+						created_at: new Date(),
+					});
+				}
+				return [];
+			}
+			case "account_recovery": {
+				const accountId = Number(params[0]);
+				const phraseHash = String(params[1]);
+				const existing = this.state.accountRecovery.find((row) => row.account_id === accountId);
+				if (existing) {
+					existing.phrase_hash = String(params[2] ?? phraseHash);
+					existing.updated_at = new Date(params[3] as Date);
+					existing.used_at = null;
+				} else {
+					this.state.accountRecovery.push({
+						account_id: accountId,
+						phrase_hash: phraseHash,
+						created_at: new Date(),
+						updated_at: new Date(),
+						used_at: null,
+					});
+				}
+				return [];
+			}
 			case "accounts": {
 				const [uuid, nickname, lower] = params as string[];
 				const account: FakeAccount = {
@@ -97,12 +212,120 @@ class FakeConnection implements DatabaseConnection {
 				this.state.referrals.push({ referrer, referral });
 				return [];
 			}
+			case "auth_login_events": {
+				const columns = /^insert into "auth_login_events" \(([^)]+)\)/.exec(sql)?.[1]
+					?.split(",")
+					.map((column) => column.trim().replaceAll('"', "")) ?? [];
+				const row: FakeLoginEvent = {
+					id: this.state.loginEvents.length + 1,
+					nickname: "",
+					ip: "",
+					browser: "",
+					os: "",
+					platform: "",
+					client: "web",
+					device_key: "",
+					new_device: false,
+					created_at: new Date(),
+					read_at: null,
+				};
+				columns.forEach((column, index) => {
+					(row as unknown as Record<string, unknown>)[column] = params[index];
+				});
+				this.state.loginEvents.push(row);
+				return [];
+			}
+			case "auth_security_events": {
+				const columns = /^insert into "auth_security_events" \(([^)]+)\)/.exec(sql)?.[1]
+					?.split(",")
+					.map((column) => column.trim().replaceAll('"', "")) ?? [];
+				const row = {
+					id: this.state.securityEvents.length + 1,
+					account_id: null as number | null,
+					nickname: "",
+					event: "",
+					result: "",
+					ip: null as string | null,
+					user_agent: null as string | null,
+					metadata: {},
+					created_at: new Date(),
+					read_at: null as Date | null,
+				} as FakeSecurityEvent;
+				columns.forEach((column, index) => {
+					(row as unknown as Record<string, unknown>)[column] = params[index];
+				});
+				this.state.securityEvents.push(row);
+				return [];
+			}
+			case "auth_trusted_devices": {
+				const columns = /^insert into "auth_trusted_devices" \(([^)]+)\)/.exec(sql)?.[1]
+					?.split(",")
+					.map((column) => column.trim().replaceAll('"', "")) ?? [];
+				const row: FakeTrustedDevice = {
+					id: String(this.state.trustedDevices.length + 1),
+					account_id: 0,
+					token_hash: "",
+					client: "web",
+					ip: null,
+					user_agent: null,
+					expires_at: new Date(),
+					revoked_at: null,
+					last_used_at: null,
+				};
+				columns.forEach((column, index) => {
+					(row as Record<string, unknown>)[column] = params[index];
+				});
+				this.state.trustedDevices.push(row);
+				return [];
+			}
 			default:
 				return [];
 		}
 	}
 
 	private select(sql: string, params: unknown[]): unknown[] {
+		if (sql.includes('from "auth_security_events"')) {
+			const nickname = typeof params[0] === "string" ? params[0] : "";
+			const cutoff = params.find((value) => value instanceof Date) as Date | undefined;
+			const events = sql.includes('"event" in')
+				? params.filter((value): value is string => typeof value === "string" && value !== nickname)
+				: null;
+			return this.state.securityEvents
+				.filter((row) => (
+					row.nickname === nickname
+					&& (!cutoff || row.created_at >= cutoff)
+					&& (!events || events.includes(row.event))
+				))
+				.sort((left, right) => right.created_at.getTime() - left.created_at.getTime() || right.id - left.id)
+				.map((row) => ({
+					...row,
+					created_at: row.created_at,
+				}));
+		}
+
+		if (sql.includes('from "auth_login_events"')) {
+			const nickname = typeof params[0] === "string" ? params[0] : "";
+			const stringParams = params.filter((value): value is string => typeof value === "string");
+			const deviceKey = sql.includes('"device_key" =')
+				? stringParams.find((value) => value !== nickname)
+				: undefined;
+			const ip = sql.includes('"ip" =')
+				? stringParams.find((value) => value !== nickname && value !== deviceKey)
+				: undefined;
+			const cutoff = params.find((value) => value instanceof Date) as Date | undefined;
+			const newDevice = params.find((value) => typeof value === "boolean") as boolean | undefined;
+			return this.state.loginEvents
+				.filter((row) => (
+					row.nickname === nickname
+					&& (!deviceKey || row.device_key === deviceKey)
+					&& (!ip || row.ip === ip)
+					&& (!cutoff || row.created_at >= cutoff)
+					&& (newDevice === undefined || row.new_device === newDevice)
+				))
+				.sort((left, right) => right.created_at.getTime() - left.created_at.getTime() || right.id - left.id)
+				.map((row) => ({ ...row }));
+		}
+
 		if (sql.includes('from "options"')) {
 			const value = this.state.options.get(String(params[0]));
 			return value === undefined ? [] : [{ value }];
@@ -123,7 +346,7 @@ class FakeConnection implements DatabaseConnection {
 
 		if (sql.includes('from "accounts"')) {
 			const account = this.findByIdentifier(params[0]);
-			return account ? [{ nickname: account.nickname, uuid: account.uuid }] : [];
+			return account ? [{ id: account.id, nickname: account.nickname, uuid: account.uuid }] : [];
 		}
 
 		if (sql.includes('from "players"') && sql.includes('"nickname" =')) {
@@ -134,15 +357,172 @@ class FakeConnection implements DatabaseConnection {
 			return this.state.referrals.filter((row) => row.referrer === params[0]);
 		}
 
+		if (sql.includes('from "account_totp"')) {
+			const accountId = Number(params[0]);
+			return this.state.accountTotp
+				.filter((row) => row.account_id === accountId)
+				.map((row) => ({ ...row }));
+		}
+
+		if (sql.includes('from "account_backup_codes"')) {
+			const accountId = Number(params[0]);
+			if (sql.includes("count(*)")) {
+				return [{ count: this.state.accountBackupCodes.filter((row) => row.account_id === accountId && row.used_at === null).length }];
+			}
+			const codeHash = typeof params[1] === "string" ? params[1] : "";
+			return this.state.accountBackupCodes
+				.filter((row) => row.account_id === accountId && row.code_hash === codeHash && row.used_at === null)
+				.map((row) => ({ id: row.id }));
+		}
+
+		if (sql.includes('from "account_recovery"')) {
+			const accountId = Number(params[0]);
+			return this.state.accountRecovery
+				.filter((row) => row.account_id === accountId)
+				.map((row) => ({ ...row }));
+		}
+
+		if (sql.includes('from "auth_trusted_devices"')) {
+			const [hash, accountId, client, now] = params as [string, number, string, Date];
+			return this.state.trustedDevices
+				.filter((row) =>
+					row.token_hash === hash
+					&& row.account_id === Number(accountId)
+					&& row.client === client
+					&& row.revoked_at === null
+					&& row.expires_at > new Date(now)
+				)
+				.map((row) => ({ id: row.id }));
+		}
+
 		return [];
 	}
 
 	private update(sql: string, params: unknown[]): unknown[] | null {
+		if (sql.startsWith('update "auth_security_events"') || sql.startsWith('update "auth_login_events"')) {
+			const now = params[0] instanceof Date ? params[0] as Date : new Date();
+			const nickname = typeof params[1] === "string" ? params[1] : "";
+			const cutoff = params.slice(2).find((value) => value instanceof Date) as Date | undefined;
+			const ids = sql.includes('"id" in')
+				? params.slice(2).filter((value) => typeof value === "string" && /^\d+$/.test(value)).map(String)
+				: null;
+			const events = sql.includes('"event" in')
+				? params.slice(2).filter((value): value is string => typeof value === "string" && !/^\d+$/.test(value))
+				: null;
+			const newDevice = params.slice(2).find((value) => typeof value === "boolean") as boolean | undefined;
+			let updated = 0;
+
+			if (sql.startsWith('update "auth_security_events"')) {
+				for (const row of this.state.securityEvents) {
+					if (
+						row.nickname === nickname
+						&& row.read_at === null
+						&& (!cutoff || row.created_at >= cutoff)
+						&& (!ids || ids.includes(String(row.id)))
+						&& (!events || events.includes(row.event))
+					) {
+						row.read_at = now;
+						updated += 1;
+					}
+				}
+			} else {
+				for (const row of this.state.loginEvents) {
+					if (
+						row.nickname === nickname
+						&& row.read_at === null
+						&& (!cutoff || row.created_at >= cutoff)
+						&& (!ids || ids.includes(String(row.id)))
+						&& (newDevice === undefined || row.new_device === newDevice)
+					) {
+						row.read_at = now;
+						updated += 1;
+					}
+				}
+			}
+
+			return updated > 0 ? [{ read_at: now }] : [];
+		}
+		if (sql.startsWith('update "account_totp"')) {
+			if (sql.includes('"confirmed_at" =')) {
+				const accountId = Number(params[3]);
+				const row = this.state.accountTotp.find((item) => item.account_id === accountId);
+				if (!row) return [];
+				row.confirmed_at = new Date(params[0] as Date);
+				row.last_used_step = Number(params[1]);
+				return [{ account_id: accountId }];
+			}
+
+			const step = Number(params[0]);
+			const accountId = Number(params[2]);
+			const row = this.state.accountTotp.find((item) => item.account_id === accountId);
+			if (row && (row.last_used_step === null || row.last_used_step < step)) {
+				row.last_used_step = step;
+				return [{ account_id: accountId }];
+			}
+			return [];
+		}
+
+		if (sql.startsWith('update "account_backup_codes"')) {
+			const [usedAt, id] = params as [Date, number];
+			const row = this.state.accountBackupCodes.find((item) => item.id === Number(id));
+			if (!row || row.used_at !== null) return [];
+			row.used_at = new Date(usedAt);
+			return [{ id: row.id }];
+		}
+
+		if (sql.startsWith('update "account_recovery"')) {
+			const [usedAt, updatedAt, accountId] = params as [Date, Date, number];
+			const row = this.state.accountRecovery.find((item) => item.account_id === Number(accountId));
+			if (!row || row.used_at !== null) return [];
+			row.used_at = new Date(usedAt);
+			row.updated_at = new Date(updatedAt);
+			return [{ account_id: row.account_id }];
+		}
+
+		if (sql.startsWith('update "account_credentials"')) {
+			const [, , accountId] = params as [string, Date, number];
+			const account = this.state.accounts.find((item) => item.id === Number(accountId));
+			if (!account) return [];
+			account.password_hash = String(params[0]);
+			return [{ account_id: account.id }];
+		}
+
+		if (sql.startsWith('update "auth_trusted_devices"')) {
+			if (sql.includes('"last_used_at"')) {
+				const [lastUsedAt, id] = params as [Date, string];
+				const row = this.state.trustedDevices.find((item) => item.id === String(id));
+				if (row) row.last_used_at = lastUsedAt;
+				return [{ id }];
+			}
+
+			const [revokedAt, accountId] = params as [Date, number];
+			for (const row of this.state.trustedDevices) {
+				if (row.account_id === Number(accountId) && row.revoked_at === null) row.revoked_at = revokedAt;
+			}
+			return [{ revoked_at: revokedAt }];
+		}
+
 		if (!sql.startsWith('update "options"')) return null;
 
 		const [value, name] = params as [boolean, string];
 		this.state.options.set(name, value);
 		return [{ value }];
+	}
+
+	private delete(sql: string, params: unknown[]): unknown[] | null {
+		if (sql.startsWith('delete from "account_totp"')) {
+			const accountId = Number(params[0]);
+			this.state.accountTotp = this.state.accountTotp.filter((row) => row.account_id !== accountId);
+			return [{}];
+		}
+
+		if (sql.startsWith('delete from "account_backup_codes"')) {
+			const accountId = Number(params[0]);
+			this.state.accountBackupCodes = this.state.accountBackupCodes.filter((row) => row.account_id !== accountId);
+			return [{}];
+		}
+
+		return null;
 	}
 
 	private findByIdentifier(value: unknown): FakeAccount | undefined {
@@ -164,9 +544,15 @@ class FakeDriver extends DummyDriver {
 export function createFakeGeneral() {
 	const state: FakeDatabaseState = {
 		accounts: [],
+		securityEvents: [],
+		loginEvents: [],
 		players: [],
 		findout: [],
 		referrals: [],
+		trustedDevices: [],
+		accountTotp: [],
+		accountBackupCodes: [],
+		accountRecovery: [],
 		options: new Map([
 			["registrationEnabled", true],
 			["botCheckEnabled", false],

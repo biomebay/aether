@@ -295,6 +295,7 @@ export const session = {
         os: displayOs(os),
         platform: displayPlatform(platform),
         client,
+        userAgent: userAgentStr ?? null,
       });
     } catch (error) {
       // A login must not fail because the history table is unavailable.

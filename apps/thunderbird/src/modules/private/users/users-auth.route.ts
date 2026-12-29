@@ -15,6 +15,7 @@ import { SUBJECTS } from "#/shared/nats/subjects";
 import { withData, withError } from "#/shared/schemas";
 import { buildRouteSummary } from "#/lib/routes";
 import { DateTime } from "#/helpers/typebox";
+import { recordAuthEvent } from "#/modules/auth/auth-events.model";
 
 const PLAYERS_AUTH_ERRORS = {
   USER_EXISTS: { msg: "Player already exists", code: 400 },
@@ -36,9 +37,27 @@ const getWrappedData = <T>(value?: unknown): T | null => {
 
 const playersAuthReg = new Elysia()
   .use(ipPlugin())
-  .post("/register", async ({ ip, body: { nickname, password } }) => {
+  .post("/register", async ({ ip, headers, status, body: { nickname, password } }) => {
+    if (!(await auth.validatePassword(password))) {
+      return status(400, wrapError("PASSWORD_IS_UNSAFE"));
+    }
+
+    const passwordHash = await Bun.password.hash(password, {
+      algorithm: "bcrypt",
+      cost: 10,
+    });
+
     const data = await register.create({
-      nickname, ip, password
+      nickname, ip, password: passwordHash
+    });
+
+    await recordAuthEvent({
+      nickname: data.nickname,
+      event: "register",
+      result: "success",
+      ip,
+      userAgent: headers["user-agent"] ?? null,
+      metadata: { source: "admin" },
     });
 
     return { data }
@@ -54,7 +73,8 @@ const playersAuthReg = new Elysia()
           nickname: t.String(),
           created_at: DateTime
         })
-      )
+      ),
+      400: withError(t.UnionEnum(["PASSWORD_IS_UNSAFE"])),
     },
     detail: {
       summary: buildRouteSummary("Register player")

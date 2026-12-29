@@ -10,6 +10,9 @@ import { DateTime } from "#/helpers/typebox";
 import { skinsService } from "#/shared/services/skins";
 import { changePassword } from "#/modules/account/account.model";
 import { allowRequest, LIMITS } from "#/shared/services/rate-limit";
+import { clearThrottle, getThrottleRetryAfter, loginThrottle, reauthThrottle } from "#/shared/services/auth-throttle";
+import { recordAuthFailure } from "./auth-failure";
+import { recordAuthEvent } from "./auth-events.model";
 import { getEnv } from "#/shared/env";
 import {
 	consumeTwoFactorChallenge,
@@ -18,10 +21,11 @@ import {
 	verifySecondFactor,
 } from "./two-factor.model";
 import { createReauthToken, isReauthValid, REAUTH_HEADER } from "./reauth.model";
+import { trustedDevice } from "./trusted-device.model";
 
 /**
  * Head images live in a private bucket; hand the launcher an API link that it
- * can actually render (`volume.fasberry.fun/avatars/...` answers 403).
+ * can actually render (`volume.biomebay.gg/avatars/...` answers 403).
  */
 const publicAvatar = (request: Request, url: string): string => {
   const marker = "/avatars/";
@@ -39,6 +43,7 @@ const publicAvatar = (request: Request, url: string): string => {
 const loginSchema = t.Object({
   nickname: t.String(),
   password: t.String(),
+  trusted_device: t.Optional(t.String({ minLength: 32, maxLength: 128 })),
 });
 
 const loginPayloadSchema = t.Object({
@@ -47,6 +52,7 @@ const loginPayloadSchema = t.Object({
   avatar: t.String(),
   token: t.String(),
   expires_at: DateTime,
+  trusted_device: t.Optional(t.String()),
 });
 
 const validatePayloadSchema = t.Object({
@@ -63,7 +69,7 @@ const changePasswordSchema = t.Object({
 
 const loginRoute = new Elysia()
   .use(ipPlugin())
-  .post("/login", async ({ status, body: { nickname, password }, ip, headers, request }) => {
+  .post("/login", async ({ status, body: { nickname, password, trusted_device }, ip, headers, request }) => {
     // The launcher endpoint has no CAPTCHA: throttle before touching bcrypt so a
     // scripted client cannot guess passwords or burn CPU.
     if (!(await allowRequest("client-login:ip", ip, LIMITS.clientLoginIp.limit, LIMITS.clientLoginIp.window))) {
@@ -81,29 +87,69 @@ const loginRoute = new Elysia()
       return status(429, wrapError("TOO_MANY_REQUESTS"));
     }
 
+    const targets = loginThrottle(ip, nickname);
+    if ((await getThrottleRetryAfter(targets)) > 0) {
+      return status(429, wrapError("TOO_MANY_REQUESTS"));
+    }
+
     const account = await auth.getAccount(nickname);
+    const userAgent = headers["user-agent"] ?? null;
+    const failLogin = async (reason: "unknown_account" | "invalid_password", accountId: number | null) => {
+      await recordAuthFailure({
+        event: "login_failed",
+        nickname,
+        accountId,
+        ip,
+        userAgent,
+        targets,
+        lockoutContext: "launcher login",
+        metadata: { client: "launcher", reason },
+      });
+    };
 
     // Unknown account and wrong password answer the same code; the dummy verify
     // keeps the timing similar so the response cannot enumerate nicknames.
     if (!account) {
       await Bun.password.verify(password, "$2b$10$1Pk3Hp5dHx0B45pPvSlDyu9FNpFN2U84l8LYcdkcVr/oZRtRg/05K").catch(() => false);
+      await failLogin("unknown_account", null);
 
       return status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
     }
 
     if (!(await Bun.password.verify(password, account.hash))) {
+      await failLogin("invalid_password", account.id);
       return status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
     }
 
+    await clearThrottle(targets);
+
     if (await isTwoFactorEnabled(account.nickname)) {
-      const challenge = await createTwoFactorChallenge({
+      const trusted = await trustedDevice.verify({
         nickname: account.nickname,
-        ip,
-        ua: headers["user-agent"] ?? "",
+        token: trusted_device,
         client: "launcher",
       });
 
-      return { data: { requires_2fa: true as const, challenge } };
+      if (!trusted) {
+        const challenge = await createTwoFactorChallenge({
+          nickname: account.nickname,
+          ip,
+          ua: headers["user-agent"] ?? "",
+          client: "launcher",
+        });
+
+        await recordAuthEvent({
+          nickname: account.nickname,
+          accountId: account.id,
+          event: "login_challenge",
+          result: "success",
+          ip,
+          userAgent,
+          metadata: { client: "launcher", twoFactor: true },
+        });
+
+        return { data: { requires_2fa: true as const, challenge } };
+      }
     }
 
     // One launcher session per account. Browser sessions stay untouched.
@@ -144,7 +190,11 @@ const loginRoute = new Elysia()
 
 const loginTwoFactorRoute = new Elysia()
   .use(ipPlugin())
-  .post("/login/2fa", async ({ status, body: { challenge, code }, ip, headers, request }) => {
+  .post("/login/2fa", async ({ status, body: { challenge, code, remember_device }, ip, headers, request }) => {
+    if (!(await allowRequest("2fa-verify:ip", ip, 10, 5 * 60))) {
+      return status(429, wrapError("TOO_MANY_REQUESTS"));
+    }
+
     const context = await consumeTwoFactorChallenge(challenge, code, "launcher");
 
     if (!context || context.client !== "launcher") {
@@ -164,6 +214,17 @@ const loginTwoFactorRoute = new Elysia()
     });
 
     const avatar = publicAvatar(request, await skinsService.player.getAvatar(identity.nickname));
+    let trustedDeviceToken: string | undefined;
+
+    if (remember_device) {
+      const device = await trustedDevice.create({
+        nickname: identity.nickname,
+        client: "launcher",
+        ip: context.ip || ip,
+        userAgent: context.ua || headers["user-agent"],
+      });
+      trustedDeviceToken = device?.token;
+    }
 
     return {
       data: {
@@ -172,16 +233,19 @@ const loginTwoFactorRoute = new Elysia()
         avatar,
         token,
         expires_at,
+        ...(trustedDeviceToken ? { trusted_device: trustedDeviceToken } : {}),
       },
     };
   }, {
     body: t.Object({
       challenge: t.String({ minLength: 16, maxLength: 128 }),
       code: t.String({ minLength: 6, maxLength: 20 }),
+      remember_device: t.Optional(t.Boolean()),
     }),
     response: {
       200: withData(loginPayloadSchema),
       400: withError(t.UnionEnum(["TWO_FACTOR_INVALID"])),
+      429: withError(t.UnionEnum(["TOO_MANY_REQUESTS"])),
     },
     detail: {
       summary: buildRouteSummary("Complete launcher two-factor login"),
@@ -216,7 +280,7 @@ const sessionRoute = new Elysia()
       summary: buildRouteSummary("Validate launcher session"),
     },
   })
-  .patch("/password", async ({ session, body, status, ip, request }) => {
+  .patch("/password", async ({ session, body, status, ip, request, headers }) => {
     if (!session) return status(401, wrapError("UNAUTHORIZED"));
 
     const nickname = await resolveNickname(request, session);
@@ -227,6 +291,7 @@ const sessionRoute = new Elysia()
       ip,
       currentPass: body.currentPass,
       newPass: body.newPass,
+      userAgent: headers["user-agent"] ?? null,
     });
 
     if (!result.ok) {
@@ -291,7 +356,7 @@ const qrLoginRoute = new Elysia()
       client: "launcher",
     });
 
-    const appUrl = (getEnv().PUBLIC_APP_URL ?? "https://app.fasberry.fun").replace(/\/+$/, "");
+    const appUrl = (getEnv().PUBLIC_APP_URL ?? "https://app.biomebay.gg").replace(/\/+$/, "");
     const url = `${appUrl}/qr?token=${encodeURIComponent(token)}`;
 
     return { data: { token, url, expiresIn: QR_VERIFY_TIMEOUT_S } };
@@ -382,8 +447,9 @@ const launcherSessionsPayloadSchema = t.Object({
 });
 
 const reauthRoute = new Elysia()
+  .use(ipPlugin())
   .use(defineRequiredClientUser())
-  .post("/reauth", async ({ session, nickname, body, status }) => {
+  .post("/reauth", async ({ session, nickname, body, status, ip, headers }) => {
     const payload = await auth.getSessionPayload(session);
 
     if (!payload || payload.client !== "launcher") {
@@ -394,8 +460,24 @@ const reauthRoute = new Elysia()
       return status(429, wrapError("TOO_MANY_REQUESTS"));
     }
 
+    const targets = reauthThrottle(ip, nickname);
+    if ((await getThrottleRetryAfter(targets)) > 0) {
+      return status(429, wrapError("TOO_MANY_REQUESTS"));
+    }
+
+    const userAgent = headers["user-agent"] ?? null;
     const account = await auth.getAccount(nickname);
     if (!account || !(await Bun.password.verify(body.password, account.hash))) {
+      await recordAuthFailure({
+        event: "reauth_failed",
+        nickname,
+        accountId: account?.id ?? null,
+        ip,
+        userAgent,
+        targets,
+        lockoutContext: "launcher reauth",
+        metadata: { client: "launcher", reason: "invalid_password" },
+      });
       return status(400, wrapError("PASSWORD_OR_LOGIN_INCORRECT"));
     }
 
@@ -404,9 +486,22 @@ const reauthRoute = new Elysia()
       if (!code) return status(400, wrapError("TWO_FACTOR_REQUIRED"));
 
       const verified = await verifySecondFactor(nickname, code);
-      if (!verified.ok) return status(400, wrapError("TWO_FACTOR_INVALID"));
+      if (!verified.ok) {
+        await recordAuthFailure({
+          event: "reauth_failed",
+          nickname: account.nickname,
+          accountId: account.id,
+          ip,
+          userAgent,
+          targets,
+          lockoutContext: "launcher reauth",
+          metadata: { client: "launcher", reason: "two_factor_invalid" },
+        });
+        return status(400, wrapError("TWO_FACTOR_INVALID"));
+      }
     }
 
+    await clearThrottle(targets);
     const result = await createReauthToken({ nickname, sessionToken: session });
     return { data: result };
   }, {

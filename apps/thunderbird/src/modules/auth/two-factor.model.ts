@@ -2,7 +2,10 @@ import { sql } from "kysely";
 import { general } from "#/shared/database/general-db";
 import { redisService } from "#/shared/redis/client";
 import { encodeBase32LowerCaseNoPadding } from "@oslojs/encoding";
-import { auth } from "./auth.model";
+import { auth, authLogger } from "./auth.model";
+import { recordAuthEvent } from "./auth-events.model";
+import { sendAuthAlert } from "#/shared/services/auth-alert";
+import { session, sessions } from "./login.model";
 import {
 	currentStep,
 	decryptSecret,
@@ -102,11 +105,15 @@ export async function startTwoFactorSetup(nickname: string): Promise<{ secret: s
 	return { secret, otpauth: otpauthUrl(account.nickname, secret) };
 }
 
-export async function confirmTwoFactorSetup(nickname: string, code: string): Promise<string[] | null> {
+export async function confirmTwoFactorSetup(
+	nickname: string,
+	code: string,
+	options?: { keepSessionToken?: string; ip?: string | null; userAgent?: string | null },
+): Promise<string[] | null> {
 	const account = await getAccount(nickname);
 	if (!account) return null;
 
-	return general.transaction().execute(async (trx) => {
+	const codes = await general.transaction().execute(async (trx) => {
 		// The row lock makes the pending -> confirmed transition exactly once:
 		// two parallel confirms cannot both generate and return backup codes.
 		const row = await trx
@@ -135,14 +142,58 @@ export async function confirmTwoFactorSetup(nickname: string, code: string): Pro
 			.values(codes.map((codeValue) => ({ account_id: account.id, code_hash: hashBackupCode(codeValue) })))
 			.execute();
 
+		// Sessions established before 2FA enrollment must not keep access to
+		// staff routes once 2FA is on; trusted devices are also invalidated.
+		await trx
+			.updateTable("auth_trusted_devices")
+			.set({ revoked_at: new Date() })
+			.where("account_id", "=", account.id)
+			.where("revoked_at", "is", null)
+			.execute();
+
 		return codes;
 	});
+
+	if (!codes) return null;
+
+	if (options?.keepSessionToken) {
+		const results = await Promise.allSettled([
+			sessions.delete({
+				nickname: account.nickname,
+				sessionToken: options.keepSessionToken,
+				skipAgeCheck: true,
+			}),
+			session.deleteByClient(account.nickname, "launcher"),
+		]);
+		for (const result of results) {
+			if (result.status === "rejected") {
+				authLogger.warn(`2FA session cleanup failed for ${account.nickname}: ${String(result.reason)}`);
+			}
+		}
+	} else {
+		await session.deleteAll(account.nickname).catch((error) => {
+			authLogger.warn(`2FA session cleanup failed for ${account.nickname}: ${String(error)}`);
+		});
+	}
+
+	await recordAuthEvent({
+		nickname: account.nickname,
+		accountId: account.id,
+		event: "two_factor_enabled",
+		result: "success",
+		ip: options?.ip ?? null,
+		userAgent: options?.userAgent ?? null,
+		metadata: { backupCodes: codes.length },
+	});
+
+	return codes;
 }
 
 export async function disableTwoFactor(
 	nickname: string,
 	password: string,
 	code: string,
+	context?: { ip?: string | null; userAgent?: string | null },
 ): Promise<boolean | null> {
 	const account = await auth.getAccount(nickname);
 	if (!account) return null;
@@ -161,7 +212,29 @@ export async function disableTwoFactor(
 	await general.transaction().execute(async (trx) => {
 		await trx.deleteFrom("account_totp").where("account_id", "=", account.id).execute();
 		await trx.deleteFrom("account_backup_codes").where("account_id", "=", account.id).execute();
+		await trx
+			.updateTable("auth_trusted_devices")
+			.set({ revoked_at: new Date() })
+			.where("account_id", "=", account.id)
+			.where("revoked_at", "is", null)
+			.execute();
 	});
+
+	await Promise.all([
+		recordAuthEvent({
+			nickname: account.nickname,
+			accountId: account.id,
+			event: "two_factor_disabled",
+			result: "success",
+			ip: context?.ip ?? null,
+			userAgent: context?.userAgent ?? null,
+		}),
+		sendAuthAlert({
+			title: `2FA disabled: ${account.nickname}`,
+			message: `Two-factor authentication was disabled from ${context?.ip ?? "unknown IP"}.`,
+			severity: "warning",
+		}),
+	]);
 
 	return true;
 }
@@ -262,6 +335,14 @@ export async function consumeTwoFactorChallenge(
 	if (!result.ok) {
 		payload.attempts += 1;
 		await redis.set(key, JSON.stringify(payload), "EX", TWO_FACTOR_CHALLENGE_TTL_S);
+		await recordAuthEvent({
+			nickname: payload.nickname,
+			event: "two_factor_login_failed",
+			result: "failure",
+			ip: payload.ip,
+			userAgent: payload.ua || null,
+			metadata: { client: payload.client, attempts: payload.attempts },
+		});
 		return null;
 	}
 

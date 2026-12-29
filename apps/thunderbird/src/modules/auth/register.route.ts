@@ -10,6 +10,7 @@ import { register } from "./register.model";
 import { isProduction } from "#/shared/env";
 import { getOption } from "#/shared/constants/options";
 import { allowRequest } from "#/shared/services/rate-limit";
+import { recordAuthEvent } from "./auth-events.model";
 
 const registerValidator = () => new Elysia()
   .onBeforeHandle(async ({ status }) => {
@@ -38,13 +39,13 @@ export const registerRoute = new Elysia()
     .use(registerValidator())
     .use(validateAuthStatus())
     .use(ipValidator())
-    .post("/", async ({ status, body: { findout, nickname, password: passInputPass }, ip }) => {
+    .post("/", async ({ status, body: { findout, nickname, password: passInputPass }, ip, headers }) => {
       const existsUser = await auth.getExistsUser(nickname);
       if (existsUser.result) {
         throw status(400, wrapError("USER_EXISTS"));
       }
 
-      const passIsSafe = auth.validatePasswordSafe(passInputPass);
+      const passIsSafe = await auth.validatePassword(passInputPass);
       if (!passIsSafe) {
         throw status(400, wrapError("PASSWORD_IS_UNSAFE"));
       }
@@ -59,6 +60,15 @@ export const registerRoute = new Elysia()
         findout,
         password: passHash,
         ip,
+      });
+
+      await recordAuthEvent({
+        nickname: data.nickname,
+        event: "register",
+        result: "success",
+        ip,
+        userAgent: headers["user-agent"] ?? null,
+        metadata: { findoutProvided: Boolean(findout) },
       });
 
       return { data };

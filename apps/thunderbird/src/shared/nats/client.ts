@@ -16,6 +16,8 @@ const config: ConnectionOptions = {
   reconnect: true,
   maxReconnectAttempts: -1,
   reconnectTimeWait: 2000,
+  // Game-server users may publish replies to this inbox, but cannot read it.
+  inboxPrefix: "_INBOX.api",
 }
 
 export type NatsSubscription = {

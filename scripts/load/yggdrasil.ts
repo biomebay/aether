@@ -4,10 +4,14 @@
  * -> Yggdrasil `join` -> `hasJoined` (what the proxy does).
  *
  * Usage:
- *   API=https://api.fasberry.fun \
+ *   API=https://api.biomebay.gg \
  *   ACCOUNTS="steve:secret,alex:secret" \
  *   CONCURRENCY=32 ROUNDS=3 \
  *   bun scripts/load/yggdrasil.ts
+ *
+ * Launcher ticket attestation is performed automatically for every account
+ * (an ed25519 device key is enrolled on first use). Set ATTESTATION=0 only
+ * against a non-production API that has ATTESTATION_REQUIRED=false.
  *
  * Every virtual user must use its own account: `/auth/client/login` drops the
  * other launcher sessions of the same account, so two workers on one nickname
@@ -16,8 +20,12 @@
  * Exit code 1 means the run broke a budget (error rate / p95); see the summary.
  */
 
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import type { KeyObject } from "node:crypto";
+
 type Step =
   | "login"
+  | "enroll"
   | "ticket"
   | "authenticate"
   | "join"
@@ -27,13 +35,22 @@ type Step =
 type Samples = Record<Step, number[]>;
 type Failures = Record<Step, { rateLimited: number; statuses: Map<number | string, number> }>;
 
-const API = (process.env.API ?? "https://api.fasberry.fun").replace(/\/$/, "");
+const API = (process.env.API ?? "https://api.biomebay.gg").replace(/\/$/, "");
 const CONCURRENCY = Number(process.env.CONCURRENCY ?? 32);
 const ROUNDS = Number(process.env.ROUNDS ?? 1);
 const SERVER = process.env.SERVER ?? "lobby";
 const TIMEOUT_MS = Number(process.env.TIMEOUT_MS ?? 10_000);
 const MAX_ERROR_RATE = Number(process.env.MAX_ERROR_RATE ?? 0.01);
 const MAX_P95_MS = Number(process.env.MAX_P95_MS ?? 800);
+const ATTESTATION = process.env.ATTESTATION !== "0";
+
+type DeviceIdentity = {
+  deviceId: string;
+  publicKey: string;
+  privateKey: KeyObject;
+};
+
+const deviceIdentities = new Map<string, Promise<DeviceIdentity | null>>();
 
 const accounts = (process.env.ACCOUNTS ?? "")
   .split(",")
@@ -58,7 +75,7 @@ if (accounts.length < CONCURRENCY) {
   );
 }
 
-const STEPS: Step[] = ["login", "ticket", "authenticate", "join", "hasJoined", "invalidate"];
+const STEPS: Step[] = ["login", "enroll", "ticket", "authenticate", "join", "hasJoined", "invalidate"];
 
 function freshFailures(): Failures {
   return Object.fromEntries(
@@ -68,6 +85,7 @@ function freshFailures(): Failures {
 
 const samples: Samples = {
   login: [],
+  enroll: [],
   ticket: [],
   authenticate: [],
   join: [],
@@ -136,6 +154,44 @@ const json = (payload: unknown): RequestInit => ({
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+async function deviceIdentity(account: { nickname: string }, token: string): Promise<DeviceIdentity | null> {
+  if (!ATTESTATION) return null;
+
+  const key = account.nickname.toLowerCase();
+  const cached = deviceIdentities.get(key);
+  if (cached) return cached;
+
+  const pending = (async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const deviceId = randomUUID();
+    const publicKeyBase64 = publicKey.export({ type: "spki", format: "der" }).toString("base64");
+
+    const enrolled = await call(
+      "enroll",
+      "/auth/devices/enroll",
+      {
+        ...json({
+          deviceId,
+          publicKey: publicKeyBase64,
+          name: "load-test",
+          platform: "linux",
+        }),
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+      },
+      [200],
+    );
+
+    if (enrolled.status !== 200) return null;
+    return { deviceId, publicKey: publicKeyBase64, privateKey };
+  })();
+
+  deviceIdentities.set(key, pending);
+  return pending;
+}
+
 /** One full join cycle for one account. */
 async function virtualUser(index: number) {
   const account = accounts[index % accounts.length];
@@ -148,10 +204,27 @@ async function virtualUser(index: number) {
 
   if (!token) return;
 
+  const device = await deviceIdentity(account, token);
+  if (ATTESTATION && !device) return;
+
+  const ticketBody: Record<string, unknown> = { server: SERVER };
+  if (device) {
+    const timestamp = Date.now();
+    const nonce = randomUUID();
+    const canonical = `ticket-request|${account.nickname.toLowerCase()}|${device.deviceId}|${timestamp}|${nonce}`;
+    const signature = sign(null, Buffer.from(canonical), device.privateKey).toString("base64");
+    Object.assign(ticketBody, {
+      deviceId: device.deviceId,
+      timestamp,
+      nonce,
+      signature,
+    });
+  }
+
   const ticket = await call(
     "ticket",
     "/launcher/session/ticket",
-    { ...json({ server: SERVER }), headers: { "content-type": "application/json", authorization: `Bearer ${token}` } },
+    { ...json(ticketBody), headers: { "content-type": "application/json", authorization: `Bearer ${token}` } },
     [200],
   );
 

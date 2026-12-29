@@ -27,9 +27,9 @@ const envSchema = z.object({
   LUCKPERMS_POSTGRES_URI: z.url(),
   VOLUME_URL: z.url(),
   /** Public API origin used for presigned avatar URLs in skin payloads. */
-  PUBLIC_API_URL: z.url().optional().default("https://api.fasberry.fun"),
+  PUBLIC_API_URL: z.url().optional().default("https://api.biomebay.gg"),
   /** Public app origin used for the payment return redirect. */
-  PUBLIC_APP_URL: z.url().optional().default("https://app.fasberry.fun"),
+  PUBLIC_APP_URL: z.url().optional().default("https://app.biomebay.gg"),
   MINIO_ACCESS_KEY: z.string().min(1),
   MINIO_SECRET_KEY: z.string().min(1),
   REDIS_HOST: z.string().min(1),
@@ -43,6 +43,8 @@ const envSchema = z.object({
   PANEL_PASSWORD: z.string().min(1),
   /** Shared secret for the Velocity join gate; when unset, verification is off. */
   GATE_SECRET: z.optional(z.string().min(16)),
+  /** Shared secret for in-game server bridges (e.g. the /2fa HTTP API). */
+  SERVER_BRIDGE_SECRET: z.optional(z.string().min(16)),
   /** Require an enrolled, signed launcher device on ticket requests. */
   ATTESTATION_REQUIRED: z.optional(z.enum(["true", "false"]).transform((value) => value === "true")),
   /** 32 random bytes (base64) for TOTP secret encryption; required in production. */

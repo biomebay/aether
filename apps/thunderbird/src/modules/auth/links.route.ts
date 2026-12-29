@@ -45,11 +45,12 @@ const linkAccept = new Elysia()
 			throw status(400, wrapError("IP_RESTRICTIONS"));
 		}
 	})
-	.post("/link/accept", async ({ body: { token, nickname, password, visitorId }, ip, status }) => {
+	.post("/link/accept", async ({ body: { token, nickname, password, visitorId }, ip, headers, status }) => {
+		const userAgent = headers["user-agent"] ?? null;
 		try {
 			const data = nickname
-				? await acceptReferral({ token, nickname, password, ip, visitorId })
-				: await acceptInvite({ token, password, ip });
+				? await acceptReferral({ token, nickname, password, ip, visitorId, userAgent })
+				: await acceptInvite({ token, password, ip, userAgent });
 
 			return { data };
 		} catch (error) {

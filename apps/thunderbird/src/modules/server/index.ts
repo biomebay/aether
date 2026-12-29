@@ -11,6 +11,7 @@ import { skinGroup } from "./skin";
 import { referrals } from "./referals";
 import { resourcePack } from "#/modules/server/resourcepack";
 import { ranks } from "./ranks";
+import { serverTwoFactor } from "#/modules/auth/server-two-factor.route";
 
 export const serverGroup = new Elysia()
 	.group("/server", (app) => app
@@ -25,6 +26,7 @@ export const serverGroup = new Elysia()
 			.use(skinGroup)
 			.use(referrals)
 			.use(ranks)
+			.use(serverTwoFactor)
 		)
 		.group("", app => app
 			.use(validateBannedStatus())

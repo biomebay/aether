@@ -385,6 +385,27 @@ export const storeItems = pgTable(
 	(table) => [index("items_title_trgm").using("gin", table.title.asc().nullsLast().op("gin_trgm_ops"))],
 );
 
+export const storeEntitlements = pgTable(
+	"store_entitlements",
+	{
+		id: integer()
+			.primaryKey()
+			.generatedAlwaysAsIdentity(),
+		recipient: text().notNull(),
+		entitlement: text().notNull(),
+		protocol: text().default("cmi_usermeta").notNull(),
+		orderId: text("order_id"),
+		childId: integer("child_id"),
+		createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+		revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "string" }),
+	},
+	(table) => [
+		uniqueIndex("store_entitlements_active_uq")
+			.on(table.recipient, table.entitlement)
+			.where(sql`"revoked_at" IS NULL`),
+	],
+);
+
 export const options = pgTable("options", {
 	id: integer()
 		.primaryKey()
@@ -953,6 +974,56 @@ export const accountRecovery = pgTable("account_recovery", {
 	updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
 	usedAt: timestamp("used_at", { withTimezone: true, mode: "string" }),
 });
+
+export const authTrustedDevices = pgTable(
+	"auth_trusted_devices",
+	{
+		id: bigserial({ mode: "number" }).primaryKey().notNull(),
+		accountId: integer("account_id")
+			.notNull()
+			.references(() => accounts.id, { onDelete: "cascade", onUpdate: "cascade" }),
+		tokenHash: text("token_hash").notNull(),
+		client: text().notNull().default("web"),
+		ip: text(),
+		userAgent: text("user_agent"),
+		createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+		lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "string" }),
+		expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }).notNull(),
+		revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "string" }),
+	},
+	(table) => [
+		unique("auth_trusted_devices_token_hash_key").on(table.tokenHash),
+		index("auth_trusted_devices_account_active_idx")
+			.using("btree", table.accountId.asc().nullsLast().op("int4_ops"))
+			.where(sql`"revoked_at" IS NULL`),
+		check("auth_trusted_devices_client_check", sql`${table.client} IN ('web', 'launcher')`),
+	],
+);
+
+export const authSecurityEvents = pgTable(
+	"auth_security_events",
+	{
+		id: bigserial({ mode: "number" }).primaryKey().notNull(),
+		accountId: integer("account_id").references(() => accounts.id, {
+			onDelete: "set null",
+			onUpdate: "cascade",
+		}),
+		nickname: text("nickname").notNull(),
+		event: text("event").notNull(),
+		result: text("result").notNull(),
+		ip: text("ip"),
+		userAgent: text("user_agent"),
+ 		metadata: jsonb("metadata").default(sql`'{}'::jsonb`).notNull(),
+ 		createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+ 		readAt: timestamp("read_at", { withTimezone: true, mode: "string" }),
+ 	},
+ 	(table) => [
+ 		index("auth_security_events_nickname_created_idx").on(table.nickname, table.createdAt.desc()),
+		index("auth_security_events_event_created_idx").on(table.event, table.createdAt.desc()),
+		index("auth_security_events_created_idx").on(table.createdAt),
+		check("auth_security_events_result_check", sql`${table.result} IN ('success', 'failure', 'blocked')`),
+	],
+);
 
 export const deviceKeys = pgTable(
 	"device_keys",
