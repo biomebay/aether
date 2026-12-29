@@ -36,7 +36,7 @@ otherwise the process exits on purpose.
 
 ## Rollback
 
-The workflow publishes `registry.fasberry.fun/<stage>/thunderbird:latest` and
+The workflow publishes `registry.biomebay.gg/<stage>/thunderbird:latest` and
 `:sha-<commit>`. `mc deploy` tags the running image `:deploy-rollback` before
 pulling, so rollback can restore that tag or pin the previous `sha-` tag. Ask the
 operator to run it on `i-m`; do not edit the host from a workstation.

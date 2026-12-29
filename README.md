@@ -15,7 +15,7 @@
 Welcome to the Biomebay API Monorepo, the server-side codebase for the Biomebay game platform.
 
 This repository contains:
-- Thunderbird - [public and game API](https://api.fasberry.fun)
+- Thunderbird - [public and game API](https://api.biomebay.gg)
 - Glaux - panel API and Telegram bot service
 - Workers - database type generation
 - Shared packages - core services, schemas and Drizzle migrations

@@ -29,7 +29,7 @@ Secrets live in the host `/opt/main/env/prod/glaux.env`.
 
 ## Webhook setup
 
-- URL: `https://panel.fasberry.fun/webhooks/github`
+- URL: `https://panel.biomebay.gg/webhooks/github`
 - Content type: `application/json`
 - Secret: the same `GITHUB_WEBHOOK_SECRET`
 - Events: `Pushes` and `Workflow runs`

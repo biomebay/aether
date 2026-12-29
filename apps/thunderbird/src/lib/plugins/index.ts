@@ -9,7 +9,7 @@ export { requestIdPlugin } from "./request-id";
 /**
  * Browser origins allowed to call the API with credentials.
  *
- * The web app is same-site with the API (both under `fasberry.fun`), the
+ * The web app is same-site with the API (both under `biomebay.gg`), the
  * launcher webview runs from a Tauri origin. Everything else is rejected:
  * reflecting any origin with `credentials: true` lets any site act as the
  * logged-in user (CSRF).

@@ -102,7 +102,7 @@ Conventional commits (`.cz.toml`), short and lowercase, e.g.
 
 ## Deploy model
 
-CI builds and pushes `registry.fasberry.fun/prod/<app>` on `main`. Rollout is
+CI builds and pushes `registry.biomebay.gg/prod/<app>` on `main`. Rollout is
 manual: run
 `ssh i-m '/opt/main/mc deploy <stack> [service]'` after the image is
 pushed. The `mc-pull-update.timer` is not installed. Image names,

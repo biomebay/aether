@@ -16,7 +16,7 @@ import { allowRequest } from "#/shared/services/rate-limit";
 /**
  * Join gate: the launcher asks for a one-shot ticket right before the game
  * starts, the proxy plugin consumes it during login. The ticket rides in the
- * hostname the client connects to (`<server>.<ticket>.play.fasberry.fun`), so
+ * hostname the client connects to (`<server>.<ticket>.play.biomebay.gg`), so
  * no handshake parsing or client mod is needed.
  */
 const TICKET_TTL_S = 180;

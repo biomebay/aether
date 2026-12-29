@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: [self-hosted, linux, x64, fasberry]
+    runs-on: [self-hosted, linux, x64, biomebay]
     steps:
       - uses: actions/checkout@v4
 

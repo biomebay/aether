@@ -14,7 +14,7 @@ import { getEnv } from "#/shared/env";
  * Yggdrasil (`authlib-injector`) compatible auth server.
  *
  * The launcher exchanges its bearer session for a game token and starts the
- * client with `-javaagent:authlib-injector.jar=https://api.fasberry.fun/yggdrasil`.
+ * client with `-javaagent:authlib-injector.jar=https://api.biomebay.gg/yggdrasil`.
  * The client calls `join` and the proxy calls `hasJoined`; both talk to us, so
  * the game profile (UUID, nickname) is the one stored in `accounts`.
  *

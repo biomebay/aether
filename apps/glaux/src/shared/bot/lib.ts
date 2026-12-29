@@ -22,7 +22,7 @@ const skinsService = createSkinsService({
   },
   config: {
     VOLUME_URL: getEnv().VOLUME_URL,
-    API_URL: getEnv().PUBLIC_API_URL ?? "https://api.fasberry.fun",
+    API_URL: getEnv().PUBLIC_API_URL ?? "https://api.biomebay.gg",
   },
   redis: redis.getInstance,
 });
@@ -278,7 +278,7 @@ export async function startCmdCb(ctx: CommandCtx) {
 }
 
 export async function publicStartCmdCb(ctx: CommandCtx) {
-  await ctx.send("Hi! Biomebay project is available: https://fasberry.fun");
+  await ctx.send("Hi! Biomebay project is available: https://biomebay.gg");
   await ctx.delete({ message_id: ctx.id }).catch(() => { });
 }
 

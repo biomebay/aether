@@ -5,7 +5,7 @@ import { buildRouteSummary } from "#/lib/routes";
 /**
  * Player heads from the private `avatars` bucket.
  *
- * `volume.fasberry.fun/avatars/...` answers 403 (the bucket is not public), so
+ * `volume.biomebay.gg/avatars/...` answers 403 (the bucket is not public), so
  * every consumer that only has the stored URL - the website, the launcher -
  * gets the image through this redirect instead.
  */

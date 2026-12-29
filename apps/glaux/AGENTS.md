@@ -44,4 +44,4 @@ Add `agent-docs/<module>.md` for a new module and list it in the table below.
 - `bun run release:prod` runs `type-check` first, then builds and pushes the
   image through the Makefile; there is no direct host access from a workstation.
 - `.github/workflows/build-glaux.yml` builds `linux/amd64` on push to `main`
-  into `registry.fasberry.fun/prod/glaux`.
+  into `registry.biomebay.gg/prod/glaux`.
